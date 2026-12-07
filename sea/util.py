@@ -70,6 +70,57 @@ def append_jsonl(path: str, obj: Any) -> None:
     with open(path, "a", encoding="utf-8") as f:
         f.write(json.dumps(obj, ensure_ascii=False, default=str) + "\n")
 
+def _yaml_scalar(s: str) -> Any:
+    s = s.strip()
+    if s in ("null", "Null", "NULL", "~", ""):
+        return None
+    if s in ("true", "True"):
+        return True
+    if s in ("false", "False"):
+        return False
+    try:
+        return int(s)
+    except ValueError:
+        pass
+    try:
+        return float(s)
+    except ValueError:
+        pass
+    if len(s) >= 2 and s[0] == s[-1] and s[0] in "\"'":
+        return s[1:-1]
+    return s
+
+def load_config(path: str = "config/default.yaml") -> Dict[str, Any]:
+    """零依赖读取 config/default.yaml（只支持两层嵌套 + 标量）。
+
+    文件不存在或为空时返回 {}，调用方自行回退默认值。
+    键的对应关系：model.* → build_backend；memory.root/embedder →
+    MemoryEngine；agent.* → AgentConfig 同名字段；evolution.* →
+    EvolutionLoop（min_score_for_sft→min_score、min_samples_to_train→
+    min_samples，其余同名）；workdir 为数据根目录。
+    """
+    cfg: Dict[str, Any] = {}
+    if not os.path.exists(path):
+        return cfg
+    section: Optional[str] = None
+    with open(path, "r", encoding="utf-8") as f:
+        for raw in f:
+            line = raw.split("#", 1)[0].rstrip()
+            if not line.strip():
+                continue
+            indent = len(line) - len(line.lstrip(" "))
+            key, _, val = line.strip().partition(":")
+            if indent == 0:
+                if val.strip():
+                    cfg[key.strip()] = _yaml_scalar(val)
+                    section = None
+                else:
+                    section = key.strip()
+                    cfg[section] = {}
+            elif section is not None:
+                cfg[section][key.strip()] = _yaml_scalar(val)
+    return cfg
+
 def recency_score(ts: float, half_life_hours: float = 72.0) -> float:
     age_h = max(0.0, (time.time() - ts) / 3600.0)
     return math.pow(0.5, age_h / max(1e-6, half_life_hours))
