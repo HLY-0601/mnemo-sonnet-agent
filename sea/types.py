@@ -38,6 +38,17 @@ class MemoryItem:
     ts: float = field(default_factory=time.time)
     id: str = field(default_factory=lambda: new_id("mem"))
 
+    def to_dict(self) -> Dict[str, Any]:
+        d = asdict(self)
+        d["layer"] = self.layer.value
+        return d
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "MemoryItem":
+        kw = {k: v for k, v in d.items() if k in cls.__dataclass_fields__}
+        kw["layer"] = MemoryLayer(kw["layer"])
+        return cls(**kw)
+
 @dataclass
 class TemporalFact:
     subject: str
@@ -48,6 +59,13 @@ class TemporalFact:
     valid_to: Optional[float] = None
     source: str = ""
     id: str = field(default_factory=lambda: new_id("fact"))
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "TemporalFact":
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
 @dataclass
 class Skill:
@@ -64,6 +82,13 @@ class Skill:
     tags: List[str] = field(default_factory=list)
     id: str = field(default_factory=lambda: new_id("skill"))
     created_at: float = field(default_factory=time.time)
+
+    def to_dict(self) -> Dict[str, Any]:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, d: Dict[str, Any]) -> "Skill":
+        return cls(**{k: v for k, v in d.items() if k in cls.__dataclass_fields__})
 
     @property
     def fingerprint(self) -> str:
