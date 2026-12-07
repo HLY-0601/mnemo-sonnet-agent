@@ -79,20 +79,35 @@ class MockBackend(ModelBackend):
     def _pick_tool(self, task: str) -> Dict[str, Any]:
         import re
         t = task.lower()
-        file_hit = re.search(r"[A-Za-z0-9_\-]+\.(?![\d\s])[A-Za-z0-9_\-]+", task)
-        if any(k in t for k in ("写入", "写文件", "保存", "编写", "生成", "文档",
-                                "创建", "导出", "新建")) and file_hit:
+        file_hit = re.search(r"[\w\-]+(?:\.[\w\-]+)+", task)
+        if any(k in t for k in ("写入", "写文件", "保存", "编写", "生成", "文档", "创建", "导出", "新建")) and file_hit:
             path = file_hit.group(0)
             return {"tool": "file_write", "args": {"path": path, "content": f"# {task[:40]}\n"}}
         if any(k in t for k in ("计算", "等于", "多少", "+", "-", "*", "/")) and any(c.isdigit() for c in task):
-            m = re.search(r"[\d\.\s\+\-\*/\(\)%]{3,}", task)
+            m = re.search(r"[\d\.\s\+\-\*/()%]{3,}", task)
             return {"tool": "calculator", "args": {"expression": m.group(0).strip() if m else "0"}}
-        if any(k in t for k in ("搜索", "查一下", "查询", "是什么", "什么是",
-                                "查查", "讲讲", "了解", "介绍", "谁是")):
+        if any(k in t for k in ("搜索", "查一下", "是什么", "什么是", "查查", "讲讲", "了解", "介绍", "谁是")):
             return {"tool": "search", "args": {"query": task}}
         if any(k in t for k in ("运行", "执行代码", "python")):
             return {"tool": "python_exec", "args": {"code": "print(1+1)"}}
         return {"tool": "memory_search", "args": {"query": task}}
+    @staticmethod
+    def _last_observation(messages: List[Message]) -> Optional[str]:
+        """从对话里找最后一条观察消息的正文（没有则 None）。
+
+        react.py 在观察之后还会追加一条 STEP_HINT / FINALIZE 提示消息，
+        所以观察通常不是最后一条 —— 收尾作答必须回溯到观察本身，
+        而不是回显最后那条提示（旧行为导致 mock 驱动的判分恒为 False）。
+        """
+        for m in reversed(messages):
+            if m.get("role") != "user":
+                continue
+            content = m.get("content", "")
+            for prefix in ("observation:", "观察：", "观察:"):
+                if content.startswith(prefix):
+                    return content[len(prefix):].strip()
+        return None
+
     def generate(self, messages: List[Message], config: Optional[GenerationConfig] = None) -> str:
         cfg = config or GenerationConfig()
         last = messages[-1]["content"] if messages else ""
@@ -102,12 +117,8 @@ class MockBackend(ModelBackend):
             return json.dumps({"diagnosis": "上一轮直接给出了结论，没有先用工具核实",
                                "lesson": "遇到含数值的问题，必须先调用工具核算",
                                "next_plan": "第一步调用 calculator 核算，第二步作答"}, ensure_ascii=False)
-        if last.startswith("observation:") or last.startswith("观察:") or last.startswith("观察："):
-            obs = last
-            for pre in ("observation:", "观察:", "观察："):
-                if last.startswith(pre):
-                    obs = last[len(pre):].strip()
-                    break
+        obs = self._last_observation(messages)
+        if obs is not None:
             if self._flaky and not self._flaky_used:
                 self._flaky_used = True
                 return json.dumps({"thought": "我已经知道答案了", "final": "大概是 42"}, ensure_ascii=False)
