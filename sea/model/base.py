@@ -84,7 +84,7 @@ class MockBackend(ModelBackend):
             path = file_hit.group(0)
             return {"tool": "file_write", "args": {"path": path, "content": f"# {task[:40]}\n"}}
         if any(k in t for k in ("计算", "等于", "多少", "+", "-", "*", "/")) and any(c.isdigit() for c in task):
-            m = re.search(r"[\d\.\s\+\-\*/()%]{3,}", task)
+            m = re.search(r"[\d\.\s\+\-\*\/\(\)%]{3,}", task)
             return {"tool": "calculator", "args": {"expression": m.group(0).strip() if m else "0"}}
         if any(k in t for k in ("搜索", "查一下", "是什么", "什么是", "查查", "讲讲", "了解", "介绍", "谁是")):
             return {"tool": "search", "args": {"query": task}}
