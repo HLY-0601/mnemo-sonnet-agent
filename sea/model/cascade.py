@@ -5,7 +5,7 @@ import json
 import re
 from typing import Any, Dict, List, Optional
 
-from sea.model.base import GenerationConfig, Message, ModelBackend
+from sea.model.base import GenerationConfig, Message, ModelBackend, extract_json
 from sea.model.numpy_backend import NumpyBackend
 
 _PLANNER_TEMPLATE = """你是一个任务分析器。从下面的工具清单里选出该用的工具，并给出参数。
@@ -142,6 +142,47 @@ def _tokenize_for_match(text: str):
     return out
 
 
+def _json_action(plan: str) -> Optional[Dict[str, Any]]:
+    """planner 直接给出结构化 action JSON 时返回 action 里的工具名等信息。"""
+    try:
+        obj = extract_json(plan)
+    except Exception:
+        return None
+    if not isinstance(obj, dict):
+        return None
+    act = obj.get("action")
+    return act if isinstance(act, dict) else None
+
+
+def _tool_from_json(plan: str) -> Optional[str]:
+    """planner 直接给出结构化 action JSON 时，采信它明说的工具名。
+
+    只取「工具名」这一个字段；参数一律不采信 planner 自带的 args，
+    仍由 _extract 从任务原文重新抠取 —— 保持「规则层不编造」。
+    非 JSON（真实推理模型的自然语言输出）走原路径，行为不变。
+    """
+    act = _json_action(plan)
+    cand = act.get("tool") if act else None
+    if isinstance(cand, str) and cand in _ARG_KEY_OF:
+        return cand
+    return None
+
+
+def _thought_of(plan: str) -> str:
+    """JSON 形态的 plan 取其 thought 字段，自然语言形态则截取原文。"""
+    act = _json_action(plan)
+    if act is not None:
+        try:
+            obj = extract_json(plan)
+        except Exception:
+            obj = {}
+        t = obj.get("thought") if isinstance(obj, dict) else None
+        if isinstance(t, str) and t.strip():
+            return t.strip()
+        return "已按 planner 给出的结构化结论执行"
+    return plan.strip()
+
+
 class CascadeBackend(ModelBackend):
     name = "cascade"
 
@@ -158,10 +199,12 @@ class CascadeBackend(ModelBackend):
 
     @staticmethod
     def _extract(plan: str, task: str) -> Optional[Dict[str, Any]]:
-        m_tool = re.search(r"工具名\s*[:：]\s*([A-Za-z_]\w*)", plan)
-        tool = m_tool.group(1) if m_tool else None
-        if tool is not None and tool not in _ARG_KEY_OF:
-            tool = None
+        tool = _tool_from_json(plan)
+        if tool is None:
+            m_tool = re.search(r"工具名\s*[:：]\s*([A-Za-z_]\w*)", plan)
+            tool = m_tool.group(1) if m_tool else None
+            if tool is not None and tool not in _ARG_KEY_OF:
+                tool = None
 
         if tool is None:
             for name in _ARG_KEY_OF:
@@ -256,7 +299,7 @@ class CascadeBackend(ModelBackend):
         if hit:
             self.last_source = "rule"
             out = json.dumps(
-                {"thought": plan.strip()[:120] or "已分析任务",
+                {"thought": _thought_of(plan)[:120] or "已分析任务",
                  "action": {"tool": hit["tool"], "args": hit["args"]}},
                 ensure_ascii=False)
             if self.verbose:
