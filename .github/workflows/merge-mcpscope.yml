@@ -1,0 +1,51 @@
+name: merge-mcpscope
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - '.github/workflows/merge-mcpscope.yml'
+
+permissions:
+  contents: write
+
+jobs:
+  merge:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Import mcpscope as a subdirectory
+        run: |
+          set -euxo pipefail
+          git config user.name "HLY-0601"
+          git config user.email "lianqinghuan@qq.com"
+
+          rm -rf /tmp/mcpscope
+          git clone --quiet https://github.com/HLY-0601/mcpscope.git /tmp/mcpscope
+          cd /tmp/mcpscope
+          git config user.name "HLY-0601"
+          git config user.email "lianqinghuan@qq.com"
+          # Nested workflows never run in a monorepo, and GITHUB_TOKEN cannot
+          # push commits that touch .github/workflows, so drop them first.
+          rm -rf .github/workflows
+          git add -A
+          git commit -q -m "drop nested workflows for monorepo import" || true
+          cd "$GITHUB_WORKSPACE"
+
+          git subtree add --prefix=mcpscope /tmp/mcpscope main --squash
+
+          cat >> README.md <<'EOF'
+
+          ## 子项目：mcpscope
+
+          `mcpscope/` 是一个零依赖的 MCP 服务器巡检 / 代理 / 监控 CLI（Go）：
+          `mcpscope demo` 一条命令跑通巡检与策略拦截，`mcpscope proxy` 在 agent 与
+          MCP server 之间做工具级拦截。构建：`cd mcpscope && go build .`，
+          详细用法见 [mcpscope/README.md](mcpscope/README.md)。
+          EOF
+
+          git add README.md
+          git commit -m "docs: link the mcpscope subproject"
+          git push origin HEAD:main
