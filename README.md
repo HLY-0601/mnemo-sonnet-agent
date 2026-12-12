@@ -19,3 +19,10 @@ python scripts/run_demo.py
 ## 模型卡
 
 详见 [MODEL_CARD.md](MODEL_CARD.md)
+
+## 子项目：mcpscope
+
+`mcpscope/` 是一个零依赖的 MCP 服务器巡检 / 代理 / 监控 CLI（Go）：
+`mcpscope demo` 一条命令跑通巡检与策略拦截，`mcpscope proxy` 在 agent 与
+MCP server 之间做工具级拦截。构建：`cd mcpscope && go build .`，
+详细用法见 [mcpscope/README.md](mcpscope/README.md)。
