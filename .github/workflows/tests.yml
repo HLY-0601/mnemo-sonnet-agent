@@ -20,3 +20,23 @@ jobs:
         run: python scripts/cascade_demo.py --planner mock
       - name: Cascade demo (demo planner)
         run: python scripts/cascade_demo.py --planner demo
+
+  mcpscope:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: mcpscope
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version: '1.23'
+          cache: false
+      - name: vet
+        run: go vet ./...
+      - name: test
+        run: go test ./... -race -count=1
+      - name: build
+        run: go build -trimpath -o "$RUNNER_TEMP/mcpscope" .
+      - name: demo runs end to end
+        run: go run . demo --no-report
