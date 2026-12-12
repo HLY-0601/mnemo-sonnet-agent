@@ -1,0 +1,45 @@
+name: Wrong config path
+about: mcpscope is reading the wrong MCP config, or a client it supports is missing from the scan
+labels: ['bug']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for the report. Run the two commands below and paste the output verbatim — most wrong-path issues are visible in them.
+  - type: input
+    id: version
+    attributes:
+      label: mcpscope version
+      description: Output of `mcpscope --version`
+      placeholder: mcpscope 1.0.0
+    validations:
+      required: true
+  - type: input
+    id: os
+    attributes:
+      label: OS and client
+      description: OS / shell / client version, e.g. macOS 15.2, zsh, Claude Code 2.0.1
+    validations:
+      required: true
+  - type: textarea
+    id: scan
+    attributes:
+      label: Output of `mcpscope scan --json`
+      description: Remove anything you consider private before pasting (server URLs, local paths are usually fine).
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `mcpscope doctor`
+      render: shell
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: What config file did you expect mcpscope to read?
+      description: The full path, and which client owns it.
+    validations:
+      required: true

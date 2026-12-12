@@ -1,0 +1,8 @@
+/mcpscope
+/dist/
+*.test
+*.out
+.DS_Store
+.idea/
+.vscode/
+mcpscope-report.html
