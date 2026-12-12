@@ -1,0 +1,38 @@
+name: New client support
+about: Request an MCP client or config layout mcpscope does not scan yet
+labels: ['enhancement']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        mcpscope finds MCP servers by reading each client's config file. If your client stores it somewhere mcpscope does not know about, fill this in and we will add it.
+  - type: input
+    id: client
+    attributes:
+      label: Client name and version
+      placeholder: Example IDE 4.2.0
+    validations:
+      required: true
+  - type: input
+    id: path
+    attributes:
+      label: Config file path and format
+      description: Absolute path (per OS if it differs) and whether it is JSON, JSONC, TOML or something else
+      placeholder: ~/Library/Application Support/Example/mcp.json (JSON)
+    validations:
+      required: true
+  - type: textarea
+    id: sample
+    attributes:
+      label: Minimal config sample
+      description: One server entry is enough. Keep keys, replace values with fakes.
+      render: json
+    validations:
+      required: true
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else
+      description: Extra config dirs, env vars, or launch flags that change where the config lives.
+    validations:
+      required: false

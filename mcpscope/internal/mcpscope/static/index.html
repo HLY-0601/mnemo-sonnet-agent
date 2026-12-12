@@ -1,0 +1,203 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>mcpscope</title>
+<style>
+  :root{
+    --bg:#0b0f14; --panel:#111821; --panel2:#0e141c; --line:#1e2a38;
+    --fg:#d7e2ee; --dim:#7d8fa3; --accent:#4fd1c5; --accent2:#7aa2ff;
+    --ok:#3ddc97; --bad:#ff6b6b; --warn:#ffc857; --mono:ui-monospace,SFMono-Regular,"SF Mono",Menlo,Consolas,monospace;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:radial-gradient(1200px 600px at 15% -10%,#132231 0%,var(--bg) 55%);
+       color:var(--fg);font:14px/1.5 var(--mono);min-height:100vh}
+  header{padding:22px 26px 14px;border-bottom:1px solid var(--line);display:flex;
+         flex-wrap:wrap;gap:14px;align-items:baseline}
+  .brand{font-size:19px;font-weight:700;letter-spacing:.4px}
+  .brand span{color:var(--accent)}
+  .sub{color:var(--dim);font-size:12px}
+  .pills{display:flex;gap:8px;flex-wrap:wrap;margin-left:auto}
+  .pill{border:1px solid var(--line);background:var(--panel);padding:3px 10px;border-radius:999px;font-size:12px}
+  .pill b{font-weight:600}
+  .pill.ok b{color:var(--ok)} .pill.bad b{color:var(--bad)} .pill.info b{color:var(--accent2)}
+  main{display:grid;grid-template-columns:360px 1fr;gap:18px;padding:18px 26px 40px;align-items:start}
+  @media(max-width:900px){main{grid-template-columns:1fr}}
+  .card{background:var(--panel);border:1px solid var(--line);border-radius:12px;overflow:hidden}
+  .card h2{margin:0;padding:12px 14px;font-size:12px;letter-spacing:1.2px;color:var(--dim);
+           text-transform:uppercase;border-bottom:1px solid var(--line);font-weight:600}
+  table{width:100%;border-collapse:collapse;font-size:12.5px}
+  th,td{text-align:left;padding:8px 12px;border-bottom:1px solid rgba(30,42,56,.6);white-space:nowrap}
+  th{color:var(--dim);font-weight:500;font-size:11px;letter-spacing:.6px;text-transform:uppercase}
+  tbody tr:hover{background:rgba(79,209,197,.06);cursor:pointer}
+  td.num{text-align:right;font-variant-numeric:tabular-nums}
+  .tool{color:var(--accent)}
+  .bar{height:4px;border-radius:2px;background:var(--accent2);opacity:.6}
+  .timeline{padding:8px 0 14px;max-height:70vh;overflow:auto}
+  .ev{display:grid;grid-template-columns:92px 26px 1fr auto;gap:8px;padding:6px 14px;
+      border-left:2px solid transparent;font-size:12.5px;align-items:baseline}
+  .ev:hover{background:rgba(122,162,255,.06)}
+  .ev .t{color:var(--dim);font-variant-numeric:tabular-nums}
+  .ev .ic{text-align:center}
+  .ev.req{border-left-color:var(--accent2)}
+  .ev.res{border-left-color:rgba(66,153,225,.35)}
+  .ev.blocked{border-left-color:var(--bad);background:rgba(255,107,107,.07)}
+  .ev.err{border-left-color:var(--warn)}
+  .name{color:var(--fg)}
+  .name b{color:var(--accent)}
+  .meta{color:var(--dim);font-size:11.5px}
+  .bad{color:var(--bad)} .ok{color:var(--ok)} .warn{color:var(--warn)}
+  .empty{padding:26px 16px;color:var(--dim);text-align:center}
+  footer{padding:0 26px 30px;color:var(--dim);font-size:11.5px}
+  .legend{display:flex;gap:14px;flex-wrap:wrap;padding:10px 14px;border-top:1px solid var(--line);font-size:11.5px;color:var(--dim)}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px}
+  .live{display:inline-flex;align-items:center;gap:6px}
+  .live .dot{background:var(--ok);animation:pulse 1.6s infinite}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:.25}}
+</style>
+</head>
+<body>
+<header>
+  <div class="brand">mcp<span>scope</span></div>
+  <div class="sub" id="subtitle">loading…</div>
+  <div class="pills" id="pills"></div>
+</header>
+<main>
+  <section class="card">
+    <h2>Tools observed</h2>
+    <table>
+      <thead><tr><th>tool</th><th class="num">calls</th><th class="num">err</th><th class="num">blocked</th><th class="num">avg</th></tr></thead>
+      <tbody id="tools"><tr><td colspan="5" class="empty">no tool calls yet</td></tr></tbody>
+    </table>
+    <div class="legend">
+      <span><span class="dot" style="background:var(--accent2)"></span>request</span>
+      <span><span class="dot" style="background:var(--ok)"></span>response</span>
+      <span><span class="dot" style="background:var(--bad)"></span>blocked by policy</span>
+    </div>
+  </section>
+  <section class="card">
+    <h2>Call timeline <span id="live" style="float:right"></span></h2>
+    <div class="timeline" id="timeline"><div class="empty">waiting for events…</div></div>
+  </section>
+</main>
+<footer id="footer"></footer>
+<script>
+const DATA = window.__MCP_DATA__ || null;
+const state = { events: [], tools: {}, filter: null };
+
+function fmtTime(ms){
+  if(!ms) return "";
+  const d = new Date(ms);
+  return d.toTimeString().slice(0,8);
+}
+function esc(s){ return String(s==null?"":s).replace(/[&<>"]/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c])); }
+
+function ingest(ev){
+  state.events.push(ev);
+  if(ev.tool){
+    const t = state.tools[ev.tool] || (state.tools[ev.tool] = {calls:0,errors:0,blocked:0,total:0});
+    if(ev.kind === "blocked"){ t.calls++; t.blocked++; }
+    else if(ev.kind === "req"){ t.calls++; }
+    else if(ev.kind === "res"){ if(ev.isError) t.errors++; t.total += (ev.durationMs||0); }
+  }
+  scheduleRender();
+}
+
+let pending = false;
+function scheduleRender(){
+  if(pending) return;
+  pending = true;
+  requestAnimationFrame(()=>{ pending = false; render(); });
+}
+
+function render(){
+  const tools = Object.entries(state.tools).sort((a,b)=>b[1].calls-a[1].calls);
+  const tb = document.getElementById("tools");
+  if(!tools.length){
+    tb.innerHTML = '<tr><td colspan="5" class="empty">no tool calls yet</td></tr>';
+  } else {
+    const max = Math.max(...tools.map(([,t])=>t.calls),1);
+    tb.innerHTML = tools.map(([name,t])=>{
+      const avg = t.calls ? Math.round(t.total/Math.max(1,t.calls-t.blocked)) : 0;
+      return `<tr data-tool="${esc(name)}">
+        <td><span class="tool">${esc(name)}</span><div class="bar" style="width:${Math.round(t.calls/max*100)}%"></div></td>
+        <td class="num">${t.calls}</td>
+        <td class="num ${t.errors?'bad':''}">${t.errors}</td>
+        <td class="num ${t.blocked?'warn':''}">${t.blocked}</td>
+        <td class="num">${t.total?avg+'ms':'–'}</td></tr>`;
+    }).join("");
+    [...tb.querySelectorAll("tr")].forEach(tr=>{
+      tr.onclick = ()=>{
+        const t = tr.dataset.tool;
+        state.filter = state.filter === t ? null : t;
+        render();
+      };
+    });
+  }
+
+  const tl = document.getElementById("timeline");
+  const rows = state.events.filter(ev => !state.filter || ev.tool === state.filter);
+  if(!rows.length){
+    tl.innerHTML = '<div class="empty">waiting for events…</div>';
+  } else {
+    tl.innerHTML = rows.slice(-400).map(ev=>{
+      let cls = ev.kind, ic = "→", name = ev.method || "response", meta = "";
+      if(ev.kind === "req"){
+        ic = "→";
+        name = ev.tool ? `<b>${esc(ev.tool)}</b>` : esc(ev.method);
+      } else if(ev.kind === "res"){
+        ic = ev.isError ? "✕" : "←";
+        cls = ev.isError ? "err" : "res";
+        name = esc(ev.tool || "response");
+        if(ev.durationMs) meta = ev.durationMs + "ms";
+        if(ev.isError) meta = esc(ev.note || "error");
+      } else if(ev.kind === "blocked"){
+        ic = "⊗"; name = `<b>${esc(ev.tool)}</b> <span class="bad">blocked</span>`;
+        meta = esc(ev.note || "policy");
+      }
+      return `<div class="ev ${cls}">
+        <span class="t">${fmtTime(ev.ts)}</span>
+        <span class="ic">${ic}</span>
+        <span class="name">${name} <span class="meta">${esc(ev.method && ev.tool ? ev.method : "")}</span></span>
+        <span class="meta">${meta}</span></div>`;
+    }).join("");
+  }
+  renderPills();
+}
+
+function renderPills(){
+  const evs = state.events;
+  const calls = evs.filter(e=>e.kind==="req").length;
+  const blocked = evs.filter(e=>e.kind==="blocked").length;
+  const errors = evs.filter(e=>e.kind==="res" && e.isError).length;
+  const slow = evs.reduce((m,e)=>Math.max(m,e.durationMs||0),0);
+  document.getElementById("pills").innerHTML = [
+    `<span class="pill info">calls <b>${calls}</b></span>`,
+    `<span class="pill ${errors?'bad':'ok'}">errors <b>${errors}</b></span>`,
+    blocked ? `<span class="pill bad">blocked <b>${blocked}</b></span>` : "",
+    slow ? `<span class="pill">slowest <b>${slow}ms</b></span>` : ""
+  ].join("");
+}
+
+function boot(){
+  const meta = document.getElementById("subtitle");
+  if(DATA){
+    meta.textContent = `${DATA.title || "capture"} · ${DATA.count || 0} events · ${DATA.platform || ""}`;
+    document.getElementById("footer").textContent = DATA.footer || "";
+    (DATA.events||[]).forEach(ingest);
+    render();
+    return;
+  }
+  meta.textContent = "live capture";
+  fetch("/api/events").then(r=>r.json()).then(list=>{ list.forEach(ingest); render(); });
+
+  const es = new EventSource("/api/stream");
+  document.getElementById("live").innerHTML = '<span class="live"><span class="dot"></span>live</span>';
+  es.onmessage = e => { try{ ingest(JSON.parse(e.data)); }catch(_){} };
+  es.onerror = () => { document.getElementById("live").innerHTML = '<span class="bad">disconnected</span>'; };
+}
+boot();
+</script>
+</body>
+</html>

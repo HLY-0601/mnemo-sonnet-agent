@@ -1,0 +1,11 @@
+{
+  "default": "allow",
+  "rules": [
+    { "tool": "shell_exec", "action": "deny" },
+    { "tool": "exec*", "action": "deny" },
+    { "tool": "http_*", "action": "deny" },
+    { "tool": "read_file", "action": "allow" },
+    { "tool": "list_directory", "action": "allow" },
+    { "tool": "search_files", "action": "allow" }
+  ]
+}
