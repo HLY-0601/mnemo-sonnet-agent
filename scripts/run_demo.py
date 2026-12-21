@@ -63,7 +63,10 @@ def main() -> None:
 
     print("\n=== 2) 融合：模型 × Agent × 记忆 ===")
     mem_cfg = cfg.get("memory") or {}
-    memory = MemoryEngine(root=mem_cfg.get("root", "data/memory"),
+    mem_root = mem_cfg.get("root", "data/memory")
+    if not os.path.isabs(mem_root):
+        mem_root = os.path.join(ROOT, mem_root)
+    memory = MemoryEngine(root=mem_root,
                           embedder_kind=mem_cfg.get("embedder", "hashing"))
     agent = FusedAgent(backend=MockBackend(), memory=memory,
                        config=agent_config_from(cfg))
