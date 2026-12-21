@@ -15,16 +15,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Probe
+      - name: Probe headers
         run: |
           {
-            echo "# probe"
-            echo "runner_utc=$(date -u +%FT%TZ)"
-            echo "whoami=$(whoami)"
-            for u in https://aka.doubaocdn.com/s/YPsFhAGtbT https://aka.doubaocdn.com/s/xkstvkMPWU; do
-              c=$(curl -sS -m 30 -o /tmp/f.bin -w '%{http_code}' "$u" || echo ERR)
-              echo "$u -> http=$c size=$(stat -c%s /tmp/f.bin 2>/dev/null || echo 0) magic=$(head -c 4 /tmp/f.bin 2>/dev/null | xxd -p)"
-            done
+            echo "# probe2 $(date -u +%FT%TZ)"
+            echo '## headers'
+            curl -sS -m 30 -o /dev/null -D - -A 'Mozilla/5.0' "https://aka.doubaocdn.com/s/YPsFhAGtbT" 2>&1 | head -30
+            echo '## follow'
+            curl -sS -m 30 -o /tmp/a.bin -D - -L -A 'Mozilla/5.0' "https://aka.doubaocdn.com/s/YPsFhAGtbT" 2>&1 | grep -iE '^(HTTP/|location:|content-type:|content-length:)' | head -20
+            echo "final_size=$(stat -c%s /tmp/a.bin 2>/dev/null || echo 0)"
           } > probe.md
           cat probe.md
       - name: Commit
@@ -33,5 +32,5 @@ jobs:
           git config user.name 'HLY-0601'
           git config user.email '331831410+HLY-0601@users.noreply.github.com'
           git add -f probe.md
-          git commit -m "ci: probe results" || echo 'no change'
+          git commit -m "ci: probe headers" || echo 'no change'
           git push origin HEAD:main || echo 'PUSH FAILED'
