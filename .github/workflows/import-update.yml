@@ -18,37 +18,48 @@ jobs:
         with:
           fetch-depth: 0
 
-      - name: Download package
+      - name: Download with diagnostics
         run: |
           URL='https://aka.doubaocdn.com/s/YPsFhAGtbT'
-          code=$(curl -sS -L --retry 5 --retry-delay 6 --retry-all-errors \
+          {
+            echo "runner_utc=$(date -u +%FT%TZ)"
+            echo "url=$URL"
+          } > debug.txt
+          code=$(curl -sS -L --retry 3 --retry-delay 5 --retry-all-errors \
             -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36' \
-            -o pkg.bin -w '%{http_code}' "$URL" || echo curl_fail)
-          echo "http=$code"
-          ls -l pkg.bin || true
-          head -c 4 pkg.bin | xxd | head -1 || true
-          if [ "$code" != "200" ]; then echo 'download failed'; exit 1; fi
-          python3 -c "import zipfile;print('zip ok, members:',len(zipfile.ZipFile('pkg.bin').namelist()))"
+            -o pkg.bin -w '%{http_code}' "$URL" 2>>debug.txt || echo curl_err)
+          echo "http=$code" >> debug.txt
+          echo "size=$(stat -c%s pkg.bin 2>/dev/null || echo none)" >> debug.txt
+          echo "magic=$(head -c 4 pkg.bin 2>/dev/null | xxd -p)" >> debug.txt
+          python3 - >> debug.txt 2>&1 <<'PY' || true
+          import zipfile
+          try:
+              z = zipfile.ZipFile('pkg.bin')
+              print('zip_members', len(z.namelist()))
+              z.extractall('_src')
+              print('extracted ok')
+          except Exception as e:
+              print('zip_error', repr(e))
+          PY
+          find _src -type f 2>/dev/null | wc -l >> debug.txt
 
-      - name: Extract
+      - name: Sync
+        if: always()
         run: |
-          set -e
-          python3 -c "import zipfile;zipfile.ZipFile('pkg.bin').extractall('_src')"
-          rm -f pkg.bin
-          find _src -type f | wc -l
+          if [ -d _src ] && [ -f _src/README.md ]; then
+            cp -a _src/. ./
+            echo 'sync ok' >> debug.txt
+          else
+            echo 'sync skipped: no _src' >> debug.txt
+          fi
+          rm -rf _src pkg.bin
+          cat debug.txt
 
-      - name: Sync into root
+      - name: Commit
+        if: always()
         run: |
-          set -e
-          cp -a _src/. ./
-          rm -rf _src
-          git status --porcelain | head -60
-
-      - name: Commit and push
-        run: |
-          set -e
           git config user.name 'HLY-0601'
           git config user.email '331831410+HLY-0601@users.noreply.github.com'
           git add -A
-          git commit -m "feat: 2026-12-21 安全与正确性大更新" -m "修复审计发现的 50 余处问题，新增 tests/test_regressions.py（12 项回归用例），CI 同步运行；工具层/记忆层/级联/模型层/编排层/进化层全链路收敛" || echo 'nothing to commit'
-          git push origin HEAD:main
+          git commit -m "ci: import run diagnostics" || echo 'nothing to commit'
+          git push origin HEAD:main || echo 'push failed'
