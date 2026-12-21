@@ -38,9 +38,10 @@ import os
 import re
 import sys
 
-sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+sys.path.insert(0, ROOT)
 
-from sea.model.base import ModelBackend  # noqa: E402
+from sea.model.base import ModelBackend, extract_expression, has_code_keyword  # noqa: E402
 from sea.model.cascade import CascadeBackend  # noqa: E402
 from sea.model.numpy_backend import NumpyBackend  # noqa: E402
 
@@ -79,29 +80,39 @@ class _DemoPlanner(ModelBackend):
 
     def generate(self, messages, config=None):
         t = messages[-1]["content"]
-        if any(k in t for k in ("什么是", "查查", "了解", "讲讲", "介绍")):
-            w = re.findall(r"[A-Za-z][A-Za-z0-9_.\-]*", t)
-            return f"工具名：search\n参数：{w[-1] if w else '未知'}"
-        if any(k in t for k in ("计算", "算", "得多少", "等于多少")):
-            m = re.search(r"\(?\s*\d[\d\s+\-*/().]*\d\s*\)?", t)
-            return f"工具名：calculator\n参数：{m.group(0).strip() if m else ''}"
-        if any(k in t for k in ("写入", "创建", "导出", "新建", "生成")):
-            f = re.findall(r"[\w\-.]+\.\w+", t)
-            return f"工具名：file_write\n参数：{f[0] if f else 'output.txt'}"
-        if any(k in t for k in ("执行", "运行", "跑")):
+        # 顺序与 mock 对齐：真代码先行，免得 print(1+1) 被计算抢走。
+        if has_code_keyword(t) or any(k in t for k in ("执行", "运行", "跑")):
             body = t
             for v in ("执行代码", "运行代码", "执行", "运行", "跑一下", "跑"):
                 if body.startswith(v):
                     body = body[len(v):]
                     break
             return f"工具名：python_exec\n参数：{body.strip()}"
+        if any(k in t for k in ("什么是", "查查", "了解", "讲讲", "介绍")):
+            w = re.findall(r"[A-Za-z][A-Za-z0-9_.\-]*", t)
+            return f"工具名：search\n参数：{w[-1] if w else '未知'}"
+        if any(k in t for k in ("计算", "算", "得多少", "等于多少")):
+            return f"工具名：calculator\n参数：{extract_expression(t) or ''}"
+        if any(k in t for k in ("写入", "创建", "导出", "新建", "生成")):
+            f = re.findall(r"[\w\-.]+\.\w+", t)
+            return f"工具名：file_write\n参数：{f[0] if f else 'output.txt'}"
         return "工具名：未知"
 
 
 TOOLS_WHITELIST = None   # 由 --tools 覆盖
 
 
+def _resolve_evo(evo_path: str) -> str:
+    """相对路径先按 cwd、找不到再锚仓库 ROOT（从任何目录跑都行）。"""
+    evo_path = os.path.expanduser(evo_path)
+    if os.path.isabs(evo_path) or os.path.exists(evo_path):
+        return evo_path
+    anchored = os.path.join(ROOT, evo_path)
+    return anchored if os.path.exists(anchored) else evo_path
+
+
 def build(kind: str, model: str, evo_path: str, verbose: bool):
+    evo_path = _resolve_evo(evo_path)
     evo = NumpyBackend(evo_path, constrained=True) if os.path.exists(evo_path) else None
     if evo is None:
         print(f"⚠️ 找不到协议层权重 {evo_path}，退化为纯规则模式")
@@ -170,12 +181,16 @@ def main() -> None:
         TOOLS_WHITELIST = [t.strip() for t in args.tools.split(",") if t.strip()]
         print(f"⚠️ 工具白名单: {TOOLS_WHITELIST}")
 
-    backend = build(args.planner, args.model, args.evo, args.verbose)
+    try:
+        backend = build(args.planner, args.model, args.evo, args.verbose)
+    except ValueError as e:  # 如 --tools 白名单含未知工具
+        raise SystemExit(str(e))
     if args.planner != "none":
         score(backend, f"级联（planner={args.planner}/{args.model}）", args.verbose)
         # 对照：只用协议层
-        if os.path.exists(args.evo):
-            score(NumpyBackend(args.evo, constrained=True), "对照：协议层单独")
+        evo_path = _resolve_evo(args.evo)
+        if os.path.exists(evo_path):
+            score(NumpyBackend(evo_path, constrained=True), "对照：协议层单独")
     else:
         score(backend, "协议层单独")
 
