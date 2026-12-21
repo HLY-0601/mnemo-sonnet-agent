@@ -34,6 +34,23 @@ from sea.model import build_backend  # noqa: E402
 from sea.util import load_config  # noqa: E402
 
 
+def _anchor(path):
+    """相对路径锚定到仓库 ROOT，不随启动 cwd 漂移。"""
+    if not path:
+        return path
+    path = os.path.expanduser(str(path))
+    return path if os.path.isabs(path) else os.path.join(ROOT, path)
+
+
+def _anchor_model_path(path):
+    """本地权重/适配器路径锚 ROOT；hub id（如 Qwen/...）原样保留。"""
+    if not path or os.path.isabs(os.path.expanduser(str(path))):
+        return path
+    if str(path).endswith(".npz") or os.path.exists(os.path.join(ROOT, str(path))):
+        return os.path.join(ROOT, str(path))
+    return path
+
+
 def _load_tasks(path: str):
     with open(path, encoding="utf-8") as f:
         return json.load(f)
@@ -46,8 +63,8 @@ def main() -> None:
     ap.add_argument("--config", default=os.path.join(ROOT, "config", "default.yaml"))
     args = ap.parse_args()
 
-    cfg = load_config(args.config)
-    workdir = cfg.get("workdir", "data")
+    cfg = load_config(_anchor(args.config))
+    workdir = _anchor(cfg.get("workdir", "data"))
     evo_cfg = cfg.get("evolution") or {}
     mem_cfg = cfg.get("memory") or {}
     model_cfg = cfg.get("model") or {}
@@ -55,16 +72,17 @@ def main() -> None:
     agent_fields = {f.name for f in dataclasses.fields(AgentConfig)}
     agent_cfg = AgentConfig(**{k: v for k, v in (cfg.get("agent") or {}).items()
                                if k in agent_fields})
-    backend = build_backend(kind=model_cfg.get("kind", "auto"),
-                            model_name_or_path=model_cfg.get("name_or_path"),
-                            adapter_path=model_cfg.get("adapter_path"))
-    memory = MemoryEngine(root=mem_cfg.get("root", "data/memory"),
+    backend = build_backend(
+        kind=model_cfg.get("kind", "auto"),
+        model_name_or_path=_anchor_model_path(model_cfg.get("name_or_path")),
+        adapter_path=_anchor_model_path(model_cfg.get("adapter_path")))
+    memory = MemoryEngine(root=_anchor(mem_cfg.get("root", "data/memory")),
                           embedder_kind=mem_cfg.get("embedder", "hashing"))
     agent = ReActAgent(backend, memory=memory, config=agent_cfg)
     print(f"后端: {backend.describe()}")
 
-    tasks = _load_tasks(args.tasks)
-    golden = _load_tasks(args.golden)
+    tasks = _load_tasks(_anchor(args.tasks))
+    golden = _load_tasks(_anchor(args.golden))
     evaluator = Evaluator(golden)
 
     baseline = evaluator.run(agent, golden)
@@ -86,19 +104,33 @@ def main() -> None:
     samples = SFTBuilder(min_score=loop.min_score).build(trajs)
     sft_path = os.path.join(evo_root, "sft.jsonl")
     if samples:
-        with open(sft_path, "w", encoding="utf-8") as f:
+        tmp_path = sft_path + ".tmp"
+        with open(tmp_path, "w", encoding="utf-8") as f:
             for s in samples:
                 f.write(json.dumps(s, ensure_ascii=False) + "\n")
+        os.replace(tmp_path, sft_path)
+        sft_note = sft_path
+    elif os.path.exists(sft_path):
+        # 本轮无样本：旧 sft.jsonl 必须失效，否则 train_lora 会
+        # 拿上一轮的过期数据继续训，还以为是本轮产出。
+        os.remove(sft_path)
+        sft_note = f"（无样本，已删除旧文件 {sft_path}，防止误训过期数据）"
+    else:
+        sft_note = "（无样本，未写文件）"
     print(f"合格轨迹 {len(good)} 条 → SFT 样本 {len(samples)} 条"
           f"（门槛 min_samples={loop.min_samples}，已达标={len(samples) >= loop.min_samples}）")
-    print(f"SFT 数据: {sft_path if samples else '（无样本，未写文件）'}")
+    print(f"SFT 数据: {sft_note}")
 
     candidate = evaluator.run(agent, golden)
     print(f"候选（黄金集 {candidate['n']} 题）: pass_rate={candidate['pass_rate']:.2f} "
           f"avg_score={candidate['avg_score']:.3f}")
     decision = loop.evaluate(baseline["avg_score"], candidate["avg_score"])
     auto_train = bool(evo_cfg.get("allow_auto_train", False))
-    entry = {"baseline": baseline, "candidate": candidate, "decision": decision,
+    def _summary(r):
+        return {"pass_rate": r["pass_rate"], "avg_score": r["avg_score"],
+                "n": r["n"], "errors": r.get("errors", [])}
+    entry = {"baseline": _summary(baseline), "candidate": _summary(candidate),
+             "decision": decision,
              "n_trajectories": len(trajs), "n_sft_samples": len(samples),
              "backend": backend.describe(), "auto_train": auto_train}
     loop.record(entry)
