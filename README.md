@@ -6,6 +6,8 @@
 
 ```bash
 python scripts/run_demo.py
+python tests/run_tests.py
+python -m unittest discover -s tests
 ```
 
 ## 核心模块
@@ -26,3 +28,7 @@ python scripts/run_demo.py
 `mcpscope demo` 一条命令跑通巡检与策略拦截，`mcpscope proxy` 在 agent 与
 MCP server 之间做工具级拦截。构建：`cd mcpscope && go build .`，
 详细用法见 [mcpscope/README.md](mcpscope/README.md)。
+
+## 更新日志
+
+见 [CHANGELOG.md](CHANGELOG.md)；快速上手见 [QUICKSTART.md](QUICKSTART.md)。
