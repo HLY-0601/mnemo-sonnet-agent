@@ -20,17 +20,27 @@ jobs:
 
       - name: Download package
         run: |
+          URL='https://aka.doubaocdn.com/s/YPsFhAGtbT'
+          code=$(curl -sS -L --retry 5 --retry-delay 6 --retry-all-errors \
+            -A 'Mozilla/5.0 (X11; Linux x86_64) AppleWebKit/537.36 Chrome/120 Safari/537.36' \
+            -o pkg.bin -w '%{http_code}' "$URL" || echo curl_fail)
+          echo "http=$code"
+          ls -l pkg.bin || true
+          head -c 4 pkg.bin | xxd | head -1 || true
+          if [ "$code" != "200" ]; then echo 'download failed'; exit 1; fi
+          python3 -c "import zipfile;print('zip ok, members:',len(zipfile.ZipFile('pkg.bin').namelist()))"
+
+      - name: Extract
+        run: |
           set -e
-          curl -fsSL -o pkg.zip "https://aka.doubaocdn.com/s/YPsFhAGtbT"
-          mkdir -p _src
-          unzip -q -o pkg.zip -d _src
-          rm -f pkg.zip
-          echo "files: $(find _src -type f | wc -l)"
+          python3 -c "import zipfile;zipfile.ZipFile('pkg.bin').extractall('_src')"
+          rm -f pkg.bin
+          find _src -type f | wc -l
 
       - name: Sync into root
         run: |
           set -e
-          rsync -a --exclude '.git' _src/ ./
+          cp -a _src/. ./
           rm -rf _src
           git status --porcelain | head -60
 
