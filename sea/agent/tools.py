@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import os
 import threading
-from typing import Any, Callable, Dict, List, Optional
+from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..types import MemoryLayer
 from ..util import safe_eval, safe_exec
@@ -12,6 +12,8 @@ ToolFn = Callable[..., str]
 _REGISTRY: Dict[str, Dict[str, Any]] = {}
 _LOCAL = threading.local()
 DEFAULT_ROOT = "data/workspaces/main"
+MAX_FILE_READ_BYTES = 256 * 1024
+MAX_FILE_WRITE_CHARS = 1_000_000
 
 
 def get_workspace_root() -> str:
@@ -24,13 +26,14 @@ def set_workspace_root(path: str) -> None:
 
 def register_tool(name: str, description: str, args: Dict[str, str], schema_only: bool = False):
     def deco(fn: ToolFn) -> ToolFn:
-        _REGISTRY[name] = {"fn": fn, "description": description, "args": args}
+        _REGISTRY[name] = {"fn": fn, "description": description, "args": dict(args),
+                           "schema_only": schema_only}
         return fn
     return deco
 
 
 def list_tools() -> List[Dict[str, Any]]:
-    return [{"name": n, "description": m["description"], "args": m["args"]}
+    return [{"name": n, "description": m["description"], "args": dict(m["args"])}
             for n, m in _REGISTRY.items()]
 
 
@@ -41,8 +44,18 @@ def tools_prompt() -> str:
 
 
 def run_tool(name: str, **kwargs) -> str:
+    """按注册表声明的参数白名单调用工具。
+
+    白名单外的参数（如注入的 root 改工作区根目录）整单拒绝、不执行；
+    工具内部的 root 等参数只能由宿主代码直接调用函数时传入。
+    """
     if name not in _REGISTRY:
         return f"[错误] 未知工具 {name}。可用工具: {', '.join(_REGISTRY)}"
+    allowed = set(_REGISTRY[name]["args"])
+    extra = sorted(set(kwargs) - allowed)
+    if extra:
+        return (f"[错误] 工具 {name} 不允许参数: {', '.join(extra)}"
+                f"（允许: {', '.join(sorted(allowed)) or '无'}）")
     try:
         return str(_REGISTRY[name]["fn"](**kwargs))
     except Exception as e:
@@ -64,12 +77,21 @@ def python_exec(code: str) -> str:
     return out.strip() or "(无输出)"
 
 
-def _resolve_path(path: str, root: Optional[str]) -> tuple:
+def _resolve_path(path: str, root: Optional[str] = None) -> Tuple[str, str]:
+    """把 path 解析为工作区内的真实路径，返回 (绝对路径, 相对路径)。
+
+    realpath 校验（含符号链接）：越界直接抛 ValueError，绝不改道到
+    工作区内同名文件。模型回显的工作区前缀（绝对/相对 root）会被剥掉。
+    """
+    if not isinstance(path, str) or not path.strip():
+        raise ValueError("路径不能为空")
+    if "\x00" in path:
+        raise ValueError("路径含非法字符")
     raw_root = root or get_workspace_root()
-    base = os.path.abspath(raw_root)
-    p = (path or "").strip().replace("\\", "/")
+    base = os.path.realpath(raw_root)
+    p = path.strip().replace("\\", "/")
     prefixes = []
-    for cand in (base, raw_root, os.path.relpath(base, os.getcwd())):
+    for cand in (base, str(raw_root), os.path.relpath(base, os.getcwd())):
         c = (cand or "").replace("\\", "/").rstrip("/")
         if c and c not in prefixes:
             prefixes.append(c)
@@ -77,38 +99,67 @@ def _resolve_path(path: str, root: Optional[str]) -> tuple:
         hit = False
         for pre in prefixes:
             if p == pre:
-                p, hit = "", True
-                break
+                raise ValueError("路径指向工作区根目录本身，不是文件")
             if p.startswith(pre + "/"):
                 p, hit = p[len(pre) + 1:], True
                 break
         if not hit:
             break
-    p = p.lstrip("/") or "."
-    ap = os.path.abspath(os.path.join(base, p))
-    if not (ap.startswith(base + os.sep) or ap == base):
-        ap = os.path.join(base, os.path.basename(p))
-    return ap, os.path.relpath(ap, base)
+    if not p or p == ".":
+        raise ValueError("路径指向工作区根目录本身，不是文件")
+    candidate = os.path.realpath(p) if os.path.isabs(p) \
+        else os.path.realpath(os.path.join(base, p))
+    if candidate == base:
+        raise ValueError("路径指向工作区根目录本身，不是文件")
+    if os.path.commonpath([candidate, base]) != base:
+        raise ValueError(f"路径越界: {path!r} 不在工作区内，已拒绝")
+    return candidate, os.path.relpath(candidate, base)
 
 
 @register_tool("file_write", "把内容写入工作区文件", {"path": "相对路径", "content": "文件内容"})
 def file_write(path: str, content: Optional[str] = None, root: Optional[str] = None) -> str:
-    full, rel = _resolve_path(path, root)
-    os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
+    try:
+        full, rel = _resolve_path(path, root)
+    except ValueError as e:
+        return f"[错误] {e}"
     if content is None:
         content = f"# {rel}\n\n（由 Agent 创建，内容待补充）\n"
-    with open(full, "w", encoding="utf-8") as f:
-        f.write(content)
+    elif not isinstance(content, str):
+        content = str(content)
+    if len(content) > MAX_FILE_WRITE_CHARS:
+        return f"[错误] 内容过长（{len(content)} 字符，上限 {MAX_FILE_WRITE_CHARS}）"
+    if os.path.isdir(full):
+        return f"[错误] {rel} 是目录，不能写入"
+    try:
+        os.makedirs(os.path.dirname(full) or ".", exist_ok=True)
+        with open(full, "w", encoding="utf-8") as f:
+            f.write(content)
+    except OSError as e:
+        return f"[错误] 写入失败 {rel}: {e}"
     return f"已写入 {rel}（{len(content)} 字符）"
 
 
 @register_tool("file_read", "读取工作区文件内容", {"path": "相对路径"})
 def file_read(path: str, root: Optional[str] = None) -> str:
-    full, rel = _resolve_path(path, root)
+    try:
+        full, rel = _resolve_path(path, root)
+    except ValueError as e:
+        return f"[错误] {e}"
     if not os.path.exists(full):
         return f"[错误] 文件不存在: {rel}"
-    with open(full, "r", encoding="utf-8") as f:
-        return f.read()
+    if not os.path.isfile(full):
+        return f"[错误] {rel} 不是普通文件"
+    try:
+        size = os.path.getsize(full)
+        with open(full, "rb") as f:
+            data = f.read(MAX_FILE_READ_BYTES + 1)
+    except OSError as e:
+        return f"[错误] 读取失败 {rel}: {e}"
+    text = data[:MAX_FILE_READ_BYTES].decode("utf-8", errors="replace")
+    if size > MAX_FILE_READ_BYTES or len(data) > MAX_FILE_READ_BYTES:
+        text += (f"\n[文件过大已截断: 共 {size} 字节，"
+                 f"只显示前 {MAX_FILE_READ_BYTES} 字节]")
+    return text
 
 
 _KB = {
@@ -128,6 +179,7 @@ _KB = {
     "当用户问「什么是X」「查查X」「了解X」时用这个",
     {"query": "检索词"})
 def search(query: str) -> str:
+    query = str(query or "")
     q = query.lower()
     hits = [v for k, v in _KB.items() if k in q or k in query]
     if not hits:
@@ -151,7 +203,11 @@ def bind_memory(memory) -> None:
 def memory_search(query: str, top_k: int = 3) -> str:
     if _GLOBAL_MEMORY is None:
         return "（记忆引擎未绑定）"
-    hits = _GLOBAL_MEMORY.recall(query, top_k=top_k)
+    try:
+        k = max(1, min(20, int(top_k)))
+    except (TypeError, ValueError):
+        k = 3
+    hits = _GLOBAL_MEMORY.recall(str(query or ""), top_k=k)
     if not hits:
         return "未检索到相关记忆"
     return "\n".join(f"- [{h.item.kind}] {h.item.text[:200]}（相关度 {h.score:.2f}）" for h in hits)
@@ -161,10 +217,11 @@ def memory_search(query: str, top_k: int = 3) -> str:
 def memory_remember(text: str) -> str:
     if _GLOBAL_MEMORY is None:
         return "（记忆引擎未绑定）"
+    text = str(text or "")
     _GLOBAL_MEMORY.remember(text, layer=MemoryLayer.SEMANTIC, kind="note", salience=0.7)
     return f"已记住：{text[:60]}"
 
 
 @register_tool("finish", "结束任务并给出最终答案", {"answer": "最终答案"})
 def finish(answer: str) -> str:
-    return answer
+    return str(answer)
