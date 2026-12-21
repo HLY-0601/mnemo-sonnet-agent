@@ -10,6 +10,8 @@ JSON。参数值靠三层约束解码从输入里「抄」，不靠背。
 from __future__ import annotations
 
 import json
+import math
+import os
 import re
 import time
 from typing import Dict, List, Optional, Tuple
@@ -63,6 +65,22 @@ class NumpyLM:
 
     def __init__(self, vocab: List[str], d_model: int = 64, n_head: int = 4,
                  n_layer: int = 3, max_len: int = 192, seed: int = 0):
+        if not vocab:
+            raise ValueError("vocab 不能为空")
+        if len(set(vocab)) != len(vocab):
+            raise ValueError("vocab 含重复 token")
+        missing = [s for s in SPECIALS if s not in vocab]
+        if missing:
+            raise ValueError(f"vocab 缺少特殊 token: {missing}")
+        for name, val in (("d_model", d_model), ("n_head", n_head),
+                          ("n_layer", n_layer), ("max_len", max_len)):
+            if not isinstance(val, int) or isinstance(val, bool) or val <= 0:
+                raise ValueError(f"{name} 必须为正整数，得到 {val!r}")
+        if d_model % n_head != 0:
+            raise ValueError(
+                f"d_model({d_model}) 必须能被 n_head({n_head}) 整除")
+        if max_len < 4:
+            raise ValueError(f"max_len 至少为 4，得到 {max_len}")
         self.itos = list(vocab)
         self.stoi = {c: i for i, c in enumerate(self.itos)}
         self.cfg = {"d_model": d_model, "n_head": n_head,
@@ -136,16 +154,43 @@ class NumpyLM:
 
     # ── 训练 ──────────────────────────────────────────────────────────
     def encode_example(self, task: str, output: str) -> Tuple[List[int], int]:
+        """编码一条样本，保证至少有 1 个输出 token 被监督。
+
+        超长时旧版直接截断到 max_len：prompt 本身超长会把输出段
+        全部截掉，mask 和为 0，loss 变 NaN 并毒化全部权重。
+        现在：输出段优先保留（超长则截输出但保住末尾 EOS），
+        prompt 截左保右（保住 ``|OUT:`` 尾部与 BOS）。
+        """
+        max_len = self.cfg["max_len"]
         prompt = f"TASK:{task}|OUT:"
         p_ids = [self.stoi[BOS]] + self._enc(prompt)
         o_ids = self._enc(output) + [self.stoi[EOS]]
-        ids = (p_ids + o_ids)[: self.cfg["max_len"]]
-        return ids, len(p_ids)
+        if len(p_ids) + len(o_ids) <= max_len:
+            return p_ids + o_ids, len(p_ids)
+        if len(o_ids) >= max_len - 1:
+            # 输出本身就超长：只留 BOS + 输出前段 + EOS。
+            keep = o_ids[: max_len - 2] + [self.stoi[EOS]]
+            return [self.stoi[BOS]] + keep, 1
+        room = max_len - len(o_ids)  # prompt 可用长度（含 BOS）
+        p_kept = [p_ids[0]] + p_ids[-(room - 1):] if room > 1 else [p_ids[0]]
+        return p_kept + o_ids, len(p_kept)
 
     def _enc(self, s: str) -> List[int]:
         return [self.stoi[t] for t in tokenize(s) if t in self.stoi]
 
     def _loss_grads(self, ids_list: List[int], prompt_len: int):
+        if len(ids_list) < 2:
+            raise ValueError(f"样本太短（{len(ids_list)} token），无法算 loss")
+        if not 1 <= prompt_len < len(ids_list):
+            # prompt_len >= len 时输出段为空，mask 和为 0 → NaN。
+            raise ValueError(
+                f"prompt_len({prompt_len}) 必须在 [1, {len(ids_list)}) 内，"
+                "否则没有输出 token 被监督")
+        if len(ids_list) > self.cfg["max_len"]:
+            raise ValueError(
+                f"样本长 {len(ids_list)} 超过 max_len={self.cfg['max_len']}")
+        if min(ids_list) < 0 or max(ids_list) >= len(self.itos):
+            raise ValueError("样本 token id 超出词表范围")
         ids = np.array(ids_list, dtype=np.int64)
         inp, tgt = ids[:-1], ids[1:]
         logits, cache = self._forward_cache(inp)
@@ -208,7 +253,31 @@ class NumpyLM:
     def train(self, examples: List[Tuple[List[int], int]], steps: int = 300,
               batch: int = 16, lr: float = 3e-3, seed: int = 1,
               log_every: int = 0) -> float:
-        """Adam 小批量训练。examples 为 encode_example 的产物。返回末步损失。"""
+        """Adam 小批量训练。examples 为 encode_example 的产物。返回末步损失。
+
+        无效样本（太短 / prompt_len 越界 / 超 max_len）在开训前
+        过滤并出声，绝不让它们把 loss 变成 NaN 毒化权重；
+        全部无效则明确报错。
+        """
+        if not isinstance(steps, int) or steps <= 0:
+            raise ValueError(f"steps 必须为正整数，得到 {steps!r}")
+        if not isinstance(batch, int) or batch <= 0:
+            raise ValueError(f"batch 必须为正整数，得到 {batch!r}")
+        if not math.isfinite(lr) or lr <= 0:
+            raise ValueError(f"lr 必须为有限正数，得到 {lr!r}")
+        valid, dropped = [], 0
+        for ids_list, prompt_len in examples or []:
+            if (2 <= len(ids_list) <= self.cfg["max_len"]
+                    and 1 <= prompt_len < len(ids_list)):
+                valid.append((ids_list, prompt_len))
+            else:
+                dropped += 1
+        if dropped:
+            print(f"⚠️ [numpy_lm] 丢弃 {dropped} 条无效/超长样本"
+                  f"（保留 {len(valid)} 条）")
+        if not valid:
+            raise ValueError("没有可训练样本（全部无效或为空）")
+        examples = valid
         rng = np.random.default_rng(seed)
         m = {k: np.zeros_like(v) for k, v in self.P.items()}
         v = {k: np.zeros_like(v) for k, v in self.P.items()}
@@ -223,6 +292,10 @@ class NumpyLM:
                 loss += l / batch
                 for k in gsum:
                     gsum[k] += g[k] / batch
+            if not math.isfinite(loss):
+                raise RuntimeError(
+                    f"训练 loss 非有限（step {step}: {loss}），已停训，"
+                    "权重未被本步更新")
             for k, p in self.P.items():
                 g = np.clip(gsum[k], -5.0, 5.0)
                 m[k] = b1 * m[k] + (1 - b1) * g
@@ -236,7 +309,18 @@ class NumpyLM:
         return loss
 
     # ── 存取（与 mnemo_load.py 互换） ─────────────────────────────────
-    def save(self, path: str, version: str = "", trained_on: str = "") -> None:
+    def save(self, path: str, version: str = "", trained_on: str = "") -> str:
+        """保存权重，返回实际落盘路径。
+
+        父目录不存在则创建；路径缺 ``.npz`` 后缀时补上——
+        np.savez 本来就会悄悄补后缀，旧版调用方以为文件在
+        ``path``、实际在 ``path.npz``，对不上。
+        """
+        path = os.path.expanduser(str(path))
+        if not path.endswith(".npz"):
+            path += ".npz"
+        parent = os.path.dirname(os.path.abspath(path))
+        os.makedirs(parent, exist_ok=True)
         meta = {
             "model_family": "Mnemo-Sonnet",
             "version": version,
@@ -253,21 +337,61 @@ class NumpyLM:
         data["__cfg__"] = np.array(json.dumps(self.cfg))
         data["__vocab__"] = np.array(json.dumps(self.itos, ensure_ascii=False))
         data["__meta__"] = np.array(json.dumps(meta, ensure_ascii=False))
-        np.savez(path, **data)
+        # 用文件句柄写，np.savez 不会再改名。
+        with open(path, "wb") as f:
+            np.savez(f, **data)
+        return path
 
     @classmethod
     def load(cls, path: str):
-        z = np.load(path, allow_pickle=True)
-        cfg = json.loads(str(z["__cfg__"]))
-        itos = json.loads(str(z["__vocab__"]))
-        meta = json.loads(str(z["__meta__"]))
-        obj = cls.__new__(cls)
+        path = os.path.expanduser(str(path))
+        # allow_pickle=False：权重文件可能来自外部，绝不反序列化 pickle。
+        with np.load(path, allow_pickle=False) as z:
+            missing = [k for k in ("__cfg__", "__vocab__", "__meta__")
+                       if k not in z.files]
+            if missing:
+                raise ValueError(f"权重文件缺键 {missing}: {path}")
+            cfg = json.loads(str(z["__cfg__"]))
+            itos = json.loads(str(z["__vocab__"]))
+            meta = json.loads(str(z["__meta__"]))
+            params = {k[3:]: z[k].astype(np.float64)
+                      for k in z.files if k.startswith("P::")}
+        if not isinstance(cfg, dict) or not isinstance(itos, list) or not itos:
+            raise ValueError(f"权重文件 cfg/vocab 格式不对: {path}")
+        # 借 __init__ 的参数校验（构造一个空壳只为校验 cfg/vocab）。
+        probe = cls.__new__(cls)
+        try:
+            d_model = int(cfg["d_model"]); n_head = int(cfg["n_head"])
+            n_layer = int(cfg["n_layer"]); max_len = int(cfg["max_len"])
+        except (KeyError, TypeError, ValueError) as e:
+            raise ValueError(f"权重文件 cfg 不完整: {cfg!r}") from e
+        if d_model <= 0 or n_head <= 0 or d_model % n_head != 0 \
+                or n_layer <= 0 or max_len < 4:
+            raise ValueError(f"权重文件 cfg 参数非法: {cfg!r}")
+        if any(s not in itos for s in SPECIALS):
+            raise ValueError("权重文件 vocab 缺少特殊 token")
+        expected = {"Wte": (len(itos), d_model), "Wpe": (max_len, d_model),
+                    "Wlm": (d_model, len(itos))}
+        for key, shape in expected.items():
+            if key not in params:
+                raise ValueError(f"权重文件缺参数 {key}: {path}")
+            if params[key].shape != shape:
+                raise ValueError(
+                    f"权重参数 {key} 形状 {params[key].shape} 与 cfg/vocab "
+                    f"期望 {shape} 不符")
+        for i in range(n_layer):
+            for nm in ("Wq", "Wk", "Wv", "Wo"):
+                key = f"b{i}.{nm}"
+                if key not in params or params[key].shape != (d_model, d_model):
+                    raise ValueError(f"权重参数 {key} 缺失或形状不对")
+        obj = probe
         obj.itos = itos
         obj.stoi = {c: i for i, c in enumerate(itos)}
-        obj.cfg = cfg
-        obj.P = {k[3:]: z[k].astype(np.float64) for k in z.files if k.startswith("P::")}
-        obj.steps_trained = int(meta.get("steps", 0))
-        return obj, meta
+        obj.cfg = {"d_model": d_model, "n_head": n_head,
+                   "n_layer": n_layer, "max_len": max_len}
+        obj.P = params
+        obj.steps_trained = int(meta.get("steps", 0)) if isinstance(meta, dict) else 0
+        return obj, meta if isinstance(meta, dict) else {}
 
     # ── 约束解码推理（与 models/mnemo_load.py 同构） ─────────────────
     @staticmethod
@@ -389,6 +513,8 @@ class NumpyLM:
         return logits if masked.max() <= -1e29 else masked
 
     def infer(self, task: str, max_new: int = 0, constrained: bool = True) -> str:
+        if max_new < 0:
+            raise ValueError(f"max_new 不能为负，得到 {max_new}")
         prompt = f"TASK:{task}|OUT:"
         ids = [self.stoi[BOS]] + self._enc(prompt)
         n_prompt = len(ids)
