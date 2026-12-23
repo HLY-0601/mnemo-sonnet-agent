@@ -40,10 +40,17 @@ def _frozen_run_isolated(code, entry=None, kwargs=None, timeout=5.0):
     payload = json.dumps({"code": code, "entry": entry, "kwargs": kwargs or {}})
     with tempfile.TemporaryDirectory(prefix="mnemo-sandbox-") as cwd:
         try:
+            # Windows onefile 子进程自调用要解包到临时目录：最小环境必须
+            # 带上 TEMP/TMP/SYSTEMROOT，否则子 exe 起不来（Linux 无此问题）。
+            child_env = {"PATH": os.environ.get("PATH", ""),
+                         "PYTHONHASHSEED": "0", "PYTHONUTF8": "1"}
+            for k in ("SYSTEMROOT", "WINDIR", "TEMP", "TMP", "USERPROFILE"):
+                if os.environ.get(k):
+                    child_env[k] = os.environ[k]
             proc = subprocess.run(
                 [sys.executable, CHILD_FLAG], input=payload,
-                capture_output=True, text=True, cwd=cwd,
-                env={"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0"},
+                capture_output=True, text=True, encoding="utf-8",
+                errors="replace", cwd=cwd, env=child_env,
                 timeout=timeout + 2)
         except subprocess.TimeoutExpired:
             return False, None, "[执行错误] TimeoutError: 超时已终止"
@@ -57,9 +64,11 @@ def _frozen_run_isolated(code, entry=None, kwargs=None, timeout=5.0):
 
 
 def main() -> int:
-    for _stream in (sys.stdout, sys.stderr):
+    # Windows 控制台默认 cp1252，demo 里的 ✓/中文会 UnicodeEncodeError；
+    # 冻结 exe 不一定吃 PYTHONUTF8，这里直接把输出切到 utf-8。
+    for stream in (sys.stdout, sys.stderr):
         try:
-            _stream.reconfigure(encoding="utf-8", errors="replace")
+            stream.reconfigure(encoding="utf-8", errors="replace")
         except Exception:
             pass
     if CHILD_FLAG in sys.argv[1:]:
