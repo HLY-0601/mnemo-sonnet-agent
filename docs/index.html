@@ -1,0 +1,1398 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="color-scheme" content="dark">
+<meta name="description" content="Mnemo-Sonnet：记忆驱动的自我进化模型，权重 × 记忆 × 技能。纯 numpy 协议层、四层记忆、自动进化闭环，实测数字分口径报。">
+<meta name="theme-color" content="#070512">
+<link rel="icon" href="data:,">
+<title>Mnemo-Sonnet — 记忆驱动的自我进化模型</title>
+<noscript><style>.reveal,.ch{opacity:1!important;transform:none!important}</style></noscript>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Noto+Serif+SC:wght@400;600;700;900&family=Noto+Sans+SC:wght@400;500;700&family=JetBrains+Mono:wght@400;600&family=Cinzel:wght@400;600&display=swap" rel="stylesheet">
+<style>
+/* Fluent 2 · 4px 间距体系（正文）+ 电子星座极繁 / 银蝶蚀（头图骨架） */
+:root{
+  --s1:4px;--s2:8px;--s3:12px;--s4:16px;--s5:20px;--s6:24px;--s8:32px;--s10:40px;--s12:48px;--s16:64px;--s20:80px;--s24:96px;
+  /* 静奢渐变 · Smoked Iris（默认打底） */
+  --g1:#F2EEF6;--g2:#C8BCD6;--g3:#6D5B7E;--g4:#22192B;
+  --grad:linear-gradient(120deg,var(--g1),var(--g2) 38%,var(--g3) 72%,var(--g4));
+  --grad-text:linear-gradient(115deg,#fff,var(--g1) 30%,var(--g2) 58%,color-mix(in srgb,var(--g3) 55%,var(--g2)));
+  /* 电子星座通道：黑紫底 + 淡紫 + 白光 */
+  --void:#05030c;--bg:#070512;--bg2:#0d0a1a;--panel:rgba(200,188,214,.05);--panel2:rgba(200,188,214,.1);
+  --line:rgba(167,155,200,.22);--line-soft:rgba(167,155,200,.12);
+  --text:#f4f0fa;--muted:#cdc0e2;--faint:#ab9cc9;--ease-out:cubic-bezier(.23,1,.32,1);--ease-in-out:cubic-bezier(.77,0,.175,1);--blur:15px;
+  --glow:#b9a8ff;--shard:#c4bce0;--ok:#7fd6a8;--bad:#e88ca0;
+  --spring:cubic-bezier(.34,1.45,.64,1);--ease:cubic-bezier(.22,1,.36,1);
+  --serif:"Noto Serif SC",serif;--sans:"Noto Sans SC",system-ui,sans-serif;--mono:"JetBrains Mono",ui-monospace,monospace;--latin:"Cinzel",serif;
+}
+/* 银蝶蚀通道：抽掉紫色，纯银白灰阶 */
+body.silver{
+  --void:#020507;--bg:#06070a;--bg2:#0c0d10;--panel:rgba(232,234,238,.045);--panel2:rgba(232,234,238,.09);
+  --line:rgba(196,197,193,.26);--line-soft:rgba(196,197,193,.13);
+  --text:#f2f3f5;--muted:#d3d6dc;--faint:#a6abb4;
+  --glow:#e8eaee;--shard:#e8eaee;
+}
+*{margin:0;padding:0;box-sizing:border-box}
+html{scroll-behavior:smooth}
+body{background:var(--bg);color:var(--text);font-family:var(--sans);line-height:1.75;overflow-x:hidden;transition:background .8s}
+::selection{background:var(--g3);color:#fff}
+a{color:inherit;text-decoration:none}
+button{font-family:inherit;cursor:pointer;color:inherit;background:none;border:none}
+.wrap{max-width:1240px;margin:0 auto;padding:0 var(--s6)}
+.row{display:grid;grid-template-columns:repeat(24,1fr);gap:var(--s6)}
+.c8{grid-column:span 8}.c16{grid-column:span 16}.c24{grid-column:span 24}
+@media(max-width:900px){.row{grid-template-columns:minmax(0,1fr);gap:var(--s4)}.row>*{grid-column:auto!important}}
+
+/* 全站氛围：星尘 + 代码墙残影 + 暗角 */
+.ambient{position:fixed;inset:0;z-index:-2;background:
+  radial-gradient(1200px 700px at 78% -8%,color-mix(in srgb,var(--g3) 30%,transparent),transparent 62%),
+  radial-gradient(900px 600px at -14% 38%,color-mix(in srgb,var(--g3) 16%,transparent),transparent 60%),
+  linear-gradient(180deg,var(--bg2),var(--bg) 46%,var(--void))}
+.ambient::after{content:"";position:absolute;inset:0;background:radial-gradient(120% 90% at 50% 40%,transparent 55%,rgba(0,0,0,.55))}
+#dust{position:fixed;inset:0;z-index:-1;pointer-events:none}
+
+/* 导航 */
+nav{position:fixed;top:0;left:0;right:0;z-index:60;backdrop-filter:blur(16px) saturate(1.3);background:color-mix(in srgb,var(--void) 62%,transparent);border-bottom:1px solid var(--line-soft)}
+.nav-in{display:flex;align-items:center;gap:var(--s6);height:60px}
+.brand{font-family:var(--serif);font-weight:900;font-size:18px;letter-spacing:.04em;white-space:nowrap}
+.brand em{font-style:normal;background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent}
+.nav-links{display:flex;gap:var(--s5);margin-left:auto;font-size:14px;color:var(--muted)}
+.nav-links a{padding:var(--s2) 0;position:relative;transition:color .25s}
+.nav-links a::after{content:"";position:absolute;left:0;bottom:2px;height:1px;width:0;background:var(--grad);transition:width .4s var(--ease)}
+.nav-links a:hover{color:var(--text)}.nav-links a:hover::after{width:100%}
+.skin-btn{display:flex;align-items:center;gap:var(--s2);font-family:var(--serif);font-size:13.5px;letter-spacing:.14em;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:6px 16px;min-height:38px;background:rgba(0,0,0,.3);transition:all .35s var(--spring)}
+.skin-btn:hover{border-color:var(--shard);color:var(--text);box-shadow:0 0 22px -6px var(--glow)}
+.skin-btn .dot-skin{width:9px;height:9px;border-radius:50%;background:radial-gradient(circle at 35% 35%,#fff,var(--glow) 55%,transparent);box-shadow:0 0 10px var(--glow)}
+@media(max-width:820px){.nav-links{display:none}.skin-btn{margin-left:auto}}
+
+/* ============ 头图：电子星座仪器 ============ */
+.hero{position:relative;min-height:100svh;overflow:hidden;background:var(--void);cursor:grab;touch-action:pan-y}
+.hero:active{cursor:grabbing}
+#scene{position:absolute;inset:0;width:100%;height:100%;display:block}
+.hero-scrim{position:absolute;inset:0;pointer-events:none;background:
+  linear-gradient(90deg,rgba(0,0,0,.78),rgba(0,0,0,.34) 42%,transparent 62%),
+  linear-gradient(0deg,rgba(0,0,0,.78),transparent 34%),
+  linear-gradient(180deg,rgba(0,0,0,.5),transparent 18%)}
+/* 顶部黄道符号带 */
+.zodiac{position:absolute;top:60px;left:0;right:0;z-index:5;overflow:hidden;border-bottom:1px solid var(--line-soft);pointer-events:none;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent);mask-image:linear-gradient(90deg,transparent,#000 8%,#000 92%,transparent)}
+.zodiac-track{display:flex;gap:2.6em;width:max-content;padding:7px 0;font-size:14px;color:var(--shard);opacity:.75;animation:zscroll 70s linear infinite}
+@keyframes zscroll{to{transform:translateX(-50%)}}
+/* 发光魔方核心（CSS 3D） */
+.core-wrap{position:absolute;z-index:4;left:69%;top:40%;width:0;height:0;pointer-events:none;perspective:1100px}
+@media(max-width:900px){.core-wrap{left:50%;top:215px}}
+.corona{position:absolute;left:50%;top:50%;width:340px;height:340px;transform:translate(-50%,-50%);border-radius:50%;
+  border:3px solid rgba(255,255,255,.92);
+  box-shadow:0 0 34px 6px color-mix(in srgb,var(--glow) 75%,transparent),0 0 110px 30px color-mix(in srgb,var(--glow) 38%,transparent),inset 0 0 44px color-mix(in srgb,var(--glow) 55%,transparent);
+  animation:breathe 5.5s ease-in-out infinite}
+.corona::after{content:"";position:absolute;inset:-26px;border-radius:50%;border:1px dashed var(--line);animation:spinSlow 46s linear infinite}
+@keyframes breathe{0%,100%{opacity:.92;transform:translate(-50%,-50%) scale(1)}50%{opacity:1;transform:translate(-50%,-50%) scale(1.035)}}
+@keyframes spinSlow{to{transform:rotate(360deg)}}
+@keyframes spinRev{to{transform:rotate(-360deg)}}
+.inscription{position:absolute;left:50%;top:50%;width:452px;height:452px;transform:translate(-50%,-50%);animation:spinRev 90s linear infinite;opacity:.85}
+.inscription text{font-family:var(--latin);font-size:12.5px;letter-spacing:5px;fill:var(--shard)}
+.cube-scene{position:absolute;left:50%;top:50%;width:168px;height:168px;transform:translate(-50%,-50%)}
+.cube{position:relative;width:100%;height:100%;transform-style:preserve-3d;animation:cubeSpin 26s linear infinite}
+@keyframes cubeSpin{from{transform:rotateX(-22deg) rotateY(0)}to{transform:rotateX(-22deg) rotateY(360deg)}}
+.face{position:absolute;inset:0;display:grid;grid-template-columns:repeat(3,1fr);grid-template-rows:repeat(3,1fr);
+  background:linear-gradient(145deg,rgba(255,255,255,.16),rgba(20,16,40,.55) 60%);
+  border:1.5px solid rgba(255,255,255,.95);
+  box-shadow:0 0 26px color-mix(in srgb,var(--glow) 65%,transparent),inset 0 0 30px color-mix(in srgb,var(--glow) 35%,transparent);
+  backdrop-filter:blur(2px)}
+.face span{display:grid;place-items:center;font-family:var(--serif);font-weight:700;font-size:30px;color:#fff;
+  text-shadow:0 0 12px var(--glow),0 0 30px var(--glow);border:.5px solid rgba(255,255,255,.4)}
+.f-front{transform:translateZ(84px)}.f-back{transform:rotateY(180deg) translateZ(84px)}
+.f-right{transform:rotateY(90deg) translateZ(84px)}.f-left{transform:rotateY(-90deg) translateZ(84px)}
+.f-top{transform:rotateX(90deg) translateZ(84px)}.f-bottom{transform:rotateX(-90deg) translateZ(84px)}
+@media(max-width:900px){.corona{width:196px;height:196px}.inscription{width:268px;height:268px}.cube-scene{width:98px;height:98px}
+  .f-front{transform:translateZ(49px)}.f-back{transform:rotateY(180deg) translateZ(49px)}
+  .f-right{transform:rotateY(90deg) translateZ(49px)}.f-left{transform:rotateY(-90deg) translateZ(49px)}
+  .f-top{transform:rotateX(90deg) translateZ(49px)}.f-bottom{transform:rotateX(-90deg) translateZ(49px)}
+  .face span{font-size:17px}.hero-in{padding-top:445px}.hero-in>div{background:linear-gradient(180deg,rgba(3,2,9,0),rgba(3,2,9,.72) 18%);border-radius:22px;padding:26px 4px 4px}h1{font-size:29px}.eyebrow{letter-spacing:.2em;white-space:nowrap;font-size:12.5px}.eyebrow::before,.eyebrow::after{width:22px}}
+/* 头图文字 */
+.hero-in{position:relative;z-index:6;min-height:100svh;display:flex;flex-direction:column;justify-content:flex-end;padding-top:120px;padding-bottom:104px}
+.eyebrow{display:inline-flex;align-items:center;gap:var(--s3);font-family:var(--serif);font-size:13.5px;letter-spacing:.42em;color:var(--shard);margin-bottom:var(--s5)}
+.eyebrow::before,.eyebrow::after{content:"";height:1px;width:44px;background:linear-gradient(90deg,transparent,var(--shard))}
+.eyebrow::after{background:linear-gradient(90deg,var(--shard),transparent)}
+h1{font-family:var(--serif);font-weight:900;font-size:clamp(38px,6.2vw,74px);line-height:1.18;letter-spacing:.02em;text-shadow:0 4px 44px rgba(0,0,0,.8)}
+h1 .grad{filter:drop-shadow(0 0 22px color-mix(in srgb,var(--glow) 45%,transparent))}
+h1 .grad .ch{background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent}
+.ch{display:inline-block;opacity:0;transform:translateY(.55em) rotate(3deg);filter:blur(6px)}
+.ch.in{animation:chIn .9s var(--spring) both}
+@keyframes chIn{to{opacity:1;transform:none;filter:blur(0)}}
+.lede{margin-top:var(--s5);font-size:16.5px;color:var(--muted);max-width:35em;text-shadow:0 2px 18px rgba(0,0,0,.9)}
+.lede b{color:var(--text)}
+.cta{display:flex;flex-wrap:wrap;gap:var(--s3);margin-top:var(--s8)}
+.btn{position:relative;display:inline-flex;align-items:center;gap:var(--s2);min-height:50px;padding:0 var(--s6);border-radius:999px;font-size:15px;font-weight:700;overflow:hidden;transition:box-shadow .35s;will-change:transform}
+.btn svg{width:17px;height:17px;flex:none}
+.btn-main{background:var(--grad);color:#22192B;box-shadow:0 0 0 1px rgba(255,255,255,.5),0 14px 44px -10px color-mix(in srgb,var(--glow) 80%,transparent)}
+.btn-main::after{content:"";position:absolute;inset:0;background:linear-gradient(115deg,transparent 30%,rgba(255,255,255,.75) 50%,transparent 70%);transform:translateX(-120%);transition:transform .7s var(--ease)}
+.btn-main:hover::after{transform:translateX(120%)}
+.btn-ghost{border:1px solid var(--line);color:var(--text);background:rgba(0,0,0,.38);backdrop-filter:blur(8px)}
+.btn-ghost:hover{border-color:var(--shard);box-shadow:0 0 26px -8px var(--glow)}
+.stats{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:1px;margin-top:var(--s10);border:1px solid var(--line);border-radius:18px;overflow:hidden;background:var(--line-soft);backdrop-filter:blur(14px)}
+.stat{padding:var(--s5) var(--s6);background:rgba(5,3,12,.66);min-width:0;position:relative}
+.stat b{display:block;font-family:var(--mono);font-size:clamp(20px,2.6vw,28px);font-weight:600;line-height:1.25;background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent}
+.stat span{font-size:12.5px;color:var(--faint);letter-spacing:.06em}
+@media(max-width:900px){.stats{grid-template-columns:repeat(2,minmax(0,1fr))}.hero-in{padding-bottom:var(--s8)}h1{font-size:clamp(31px,9vw,74px)}.stat{padding:var(--s4)}}
+/* 起伏开关 + 拖拽提示（呼应原作胶囊） */
+.hero-foot{position:absolute;z-index:7;right:28px;align-items:flex-end;bottom:calc(var(--s4) + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));display:flex;flex-direction:column;gap:var(--s2);pointer-events:none}
+@media(max-width:900px){.hero-foot{display:none}}
+.drag-hint{font-family:var(--serif);font-size:12px;letter-spacing:.5em;color:var(--faint);text-indent:.5em}
+.motion-btn{pointer-events:auto;font-family:var(--serif);font-size:14px;letter-spacing:.3em;text-indent:.3em;color:var(--text);
+  border:1px solid var(--line);border-radius:999px;padding:9px 30px;min-height:42px;background:rgba(10,8,20,.55);backdrop-filter:blur(10px);
+  transition:all .35s var(--spring)}
+.motion-btn:hover{border-color:var(--shard);box-shadow:0 0 28px -8px var(--glow)}
+/* 侧边刻度 */
+.side-scale{position:absolute;z-index:5;top:50%;transform:translateY(-50%);font-family:var(--mono);font-size:10px;letter-spacing:.34em;color:var(--faint);writing-mode:vertical-rl;pointer-events:none;opacity:.8}
+.side-scale.l{left:18px}.side-scale.r{right:18px}
+@media(max-width:1100px){.side-scale{display:none}}
+
+/* 静奢渐变条 */
+.theme-bar{display:flex;align-items:center;gap:var(--s4);flex-wrap:wrap;padding:var(--s6) 0;border-bottom:1px solid var(--line-soft)}
+.theme-bar p{font-family:var(--serif);font-size:13px;letter-spacing:.34em;color:var(--faint)}
+.swatches{display:flex;gap:var(--s2);flex-wrap:wrap}
+.swatch{width:42px;height:42px;border-radius:50%;border:2px solid transparent;transition:transform .35s var(--spring),border-color .25s,box-shadow .35s;position:relative}
+.swatch:hover{transform:translateY(-4px) scale(1.1);box-shadow:0 10px 26px -8px rgba(0,0,0,.8)}
+.swatch[aria-pressed="true"]{border-color:#fff;box-shadow:0 0 0 3px color-mix(in srgb,var(--glow) 45%,transparent),0 0 24px -4px var(--glow)}
+.theme-name{font-family:var(--latin);font-size:13px;letter-spacing:.18em;color:var(--shard);margin-left:auto}
+
+/* ============ 正文区块 ============ */
+section{padding:var(--s24) 0 0;position:relative}
+.sec-head{max-width:46em;margin-bottom:var(--s12);position:relative}
+.sec-tag{display:flex;align-items:center;gap:var(--s3);font-family:var(--latin);font-size:12px;letter-spacing:.42em;color:var(--shard);margin-bottom:var(--s4)}
+.sec-tag::before{content:"✦";font-size:11px;text-shadow:0 0 12px var(--glow)}
+.sec-tag::after{content:"";height:1px;flex:0 0 72px;background:linear-gradient(90deg,var(--shard),transparent)}
+h2{font-family:var(--serif);font-weight:900;font-size:clamp(29px,4.2vw,46px);line-height:1.28}
+h2 .grad{background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent}
+.sec-head p{margin-top:var(--s4);color:var(--muted)}
+.sec-num{position:absolute;right:0;top:-38px;font-family:var(--latin);font-size:118px;line-height:1;color:transparent;-webkit-text-stroke:1px var(--line-soft);pointer-events:none;user-select:none}
+@media(max-width:700px){.sec-num{font-size:74px;top:-24px}}
+.reveal{opacity:0}
+.reveal.in{animation:rise .95s var(--spring) both}
+@keyframes rise{from{opacity:0;transform:translateY(34px);filter:blur(5px)}to{opacity:1;transform:none;filter:blur(0)}}
+.row>*,.mods>*,.loop-steps>*,.props>*{min-width:0}
+/* 光柱分隔 */
+.beam{height:1px;margin-top:var(--s24);background:linear-gradient(90deg,transparent,var(--shard) 32%,#fff 50%,var(--shard) 68%,transparent);opacity:.5;box-shadow:0 0 18px var(--glow)}
+/* 聚光玻璃卡（Aceternity spotlight） */
+.spot{position:relative;overflow:hidden}
+.spot::before{content:"";position:absolute;inset:0;border-radius:inherit;pointer-events:none;opacity:0;transition:opacity .45s;
+  background:radial-gradient(340px circle at var(--mx,50%) var(--my,50%),color-mix(in srgb,var(--glow) 20%,transparent),transparent 65%)}
+.spot:hover::before{opacity:1}
+.glass{border:1px solid var(--line);border-radius:20px;background:linear-gradient(160deg,var(--panel2),var(--panel) 55%);backdrop-filter:blur(10px)}
+
+/* 架构流程 */
+.flow{display:flex;align-items:stretch;gap:0;flex-wrap:wrap}
+.flow-node{flex:1 1 160px;padding:var(--s6) var(--s5);transition:transform .45s var(--spring),border-color .3s,box-shadow .45s}
+.flow-node:hover{transform:translateY(-6px);border-color:var(--shard);box-shadow:0 24px 50px -22px color-mix(in srgb,var(--glow) 65%,transparent)}
+.flow-node .ic{width:46px;height:46px;border-radius:50%;display:grid;place-items:center;border:1px solid var(--line);margin-bottom:var(--s4);
+  background:radial-gradient(circle at 35% 30%,color-mix(in srgb,var(--glow) 32%,transparent),transparent 70%)}
+.flow-node svg{width:21px;height:21px;color:var(--shard);filter:drop-shadow(0 0 6px var(--glow))}
+.flow-node h3{font-family:var(--serif);font-size:17px;margin-bottom:var(--s1)}
+.flow-node p{font-size:13px;color:var(--muted);line-height:1.7}
+.flow-node code{font-family:var(--mono);font-size:11px;color:var(--faint)}
+.flow-arrow{display:flex;align-items:center;padding:0 var(--s2);color:var(--shard)}
+.flow-arrow svg{width:20px;height:20px;filter:drop-shadow(0 0 6px var(--glow));animation:nudge 2.2s ease-in-out infinite}
+@keyframes nudge{0%,100%{transform:translateX(0);opacity:.55}50%{transform:translateX(4px);opacity:1}}
+@media(max-width:900px){.flow{flex-direction:column}.flow-arrow{justify-content:center;padding:var(--s1) 0;transform:rotate(90deg)}}
+.formula{margin-top:var(--s10);text-align:center;font-family:var(--serif);font-size:clamp(22px,3.8vw,38px);font-weight:900;letter-spacing:.06em;
+  padding:var(--s10) var(--s6);border-radius:24px;position:relative;overflow:hidden;color:#fff;
+  background:linear-gradient(120deg,color-mix(in srgb,var(--g3) 82%,#000),color-mix(in srgb,var(--g3) 45%,#000) 45%,var(--g4));
+  border:1px solid color-mix(in srgb,var(--g2) 55%,transparent);
+  box-shadow:0 30px 80px -30px color-mix(in srgb,var(--glow) 75%,transparent),inset 0 0 60px rgba(255,255,255,.08)}
+.formula::before{content:"記憶 × 技能 × 權重";position:absolute;inset:auto 0 6px;font-size:11px;letter-spacing:.9em;text-indent:.9em;opacity:.5;font-weight:400}
+.formula .fx{background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 16px color-mix(in srgb,var(--glow) 55%,transparent))}
+.formula small{display:block;font-family:var(--sans);font-weight:400;font-size:14px;letter-spacing:.14em;margin-top:var(--s3);opacity:.8}
+
+/* tabs / 记忆面板 */
+.tabs{display:flex;gap:var(--s2);flex-wrap:wrap;margin-bottom:var(--s6)}
+.tab{min-height:46px;padding:0 var(--s6);border-radius:999px;border:1px solid var(--line);font-family:var(--serif);font-size:15px;letter-spacing:.12em;color:var(--muted);background:rgba(0,0,0,.3);transition:all .4s var(--spring)}
+.tab:hover{color:var(--text);transform:translateY(-2px);border-color:var(--shard)}
+.tab[aria-selected="true"]{background:var(--grad);color:#22192B;font-weight:700;border-color:rgba(255,255,255,.6);box-shadow:0 12px 34px -12px color-mix(in srgb,var(--glow) 85%,transparent)}
+.mem-panel{padding:var(--s10);position:relative}
+.mem-panel .ring-deco{position:absolute;right:-70px;top:-70px;width:230px;height:230px;border-radius:50%;border:1px dashed var(--line);pointer-events:none;animation:spinSlow 60s linear infinite}
+.mem-panel .ring-deco::after{content:"";position:absolute;inset:26px;border-radius:50%;border:1px solid var(--line-soft)}
+.mem-panel h3{font-family:var(--serif);font-size:26px;margin-bottom:var(--s3)}
+.mem-panel p{color:var(--muted);max-width:46em;position:relative;z-index:1}
+.mem-facts{display:flex;gap:var(--s3);flex-wrap:wrap;margin-top:var(--s6);position:relative;z-index:1}
+.fact{font-family:var(--mono);font-size:12.5px;border:1px solid var(--line);border-radius:999px;padding:6px 14px;color:var(--shard);background:rgba(0,0,0,.35)}
+.fade-swap{animation:swap .55s var(--spring)}
+@keyframes swap{from{opacity:0;transform:translateY(14px);filter:blur(4px)}to{opacity:1;transform:none;filter:blur(0)}}
+
+/* 实测 */
+.cascade{padding:var(--s10);border-radius:26px}
+.score-row{display:flex;align-items:baseline;gap:var(--s6);flex-wrap:wrap;margin:var(--s8) 0 var(--s4)}
+.score-big{font-family:var(--mono);font-size:clamp(56px,9vw,96px);font-weight:600;line-height:1;background:var(--grad-text);-webkit-background-clip:text;background-clip:text;color:transparent;filter:drop-shadow(0 0 26px color-mix(in srgb,var(--glow) 40%,transparent))}
+.score-cap{color:var(--muted);font-size:15px;max-width:27em}
+.bar{height:12px;border-radius:999px;background:rgba(0,0,0,.45);border:1px solid var(--line-soft);overflow:hidden;margin:var(--s4) 0;position:relative}
+.bar i{display:block;height:100%;border-radius:999px;background:var(--grad);width:0;transition:width 1s var(--spring);box-shadow:0 0 18px color-mix(in srgb,var(--glow) 70%,transparent)}
+.dots{display:flex;gap:var(--s2);flex-wrap:wrap;margin:var(--s5) 0}
+.dot{width:28px;height:28px;border-radius:50%;border:1px solid var(--line);display:grid;place-items:center;font-family:var(--mono);font-size:11px;color:var(--faint);transition:all .5s var(--spring)}
+.dot.ok{background:var(--grad);color:#22192B;font-weight:700;border-color:rgba(255,255,255,.55);transform:scale(1.1);box-shadow:0 0 14px -2px var(--glow)}
+.dot.no{border-color:var(--bad);color:var(--bad)}
+.cascade-note{color:var(--muted);font-size:14.5px;min-height:3.4em}
+.props{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s6);margin-top:var(--s10)}
+.prop{padding:var(--s6);transition:transform .45s var(--spring),border-color .3s}
+.prop:hover{transform:translateY(-5px);border-color:var(--shard)}
+.prop h3{font-family:var(--serif);font-size:17.5px;margin-bottom:var(--s2);display:flex;gap:var(--s3);align-items:center}
+.prop h3 svg{width:19px;height:19px;color:var(--shard);flex:none;filter:drop-shadow(0 0 6px var(--glow))}
+.prop p{font-size:14px;color:var(--muted)}
+.prop b{color:var(--text)}
+@media(max-width:900px){.props{grid-template-columns:1fr}.cascade,.mem-panel{padding:var(--s6) var(--s5)}}
+.pitfall{margin-top:var(--s8);border:1px dashed color-mix(in srgb,var(--shard) 50%,transparent);border-radius:18px;padding:var(--s6) var(--s8);font-size:14.5px;color:var(--muted);background:rgba(0,0,0,.3)}
+.pitfall b{color:var(--text)}
+.pitfall code{font-family:var(--mono);font-size:13px;color:var(--shard)}
+
+/* 进化闭环 */
+.loop-steps{display:grid;grid-template-columns:repeat(4,1fr);gap:var(--s4)}
+.step{text-align:left;padding:var(--s6) var(--s5);transition:all .45s var(--spring);min-height:44px;position:relative}
+.step:hover{transform:translateY(-5px)}
+.step[aria-pressed="true"]{border-color:var(--shard);background:linear-gradient(160deg,var(--panel2),var(--panel));box-shadow:0 22px 48px -22px color-mix(in srgb,var(--glow) 70%,transparent)}
+.step .n{font-family:var(--latin);font-size:12px;color:var(--shard);letter-spacing:.3em}
+.step h3{font-family:var(--serif);font-size:17px;margin:var(--s2) 0 var(--s1)}
+.step p{font-size:13px;color:var(--muted);line-height:1.7}
+@media(max-width:900px){.loop-steps{grid-template-columns:1fr 1fr}}
+@media(max-width:560px){.loop-steps{grid-template-columns:1fr}}
+
+/* 代码 */
+.code-box{border:1px solid var(--line);border-radius:20px;overflow:hidden;background:rgba(3,2,9,.82);box-shadow:0 30px 70px -34px rgba(0,0,0,.9)}
+.code-head{display:flex;align-items:center;gap:var(--s2);padding:var(--s3) var(--s4);border-bottom:1px solid var(--line-soft);flex-wrap:wrap;background:var(--panel)}
+.code-tab{min-height:40px;padding:0 var(--s4);border-radius:999px;font-size:13.5px;color:var(--muted);transition:all .3s}
+.code-tab:hover{color:var(--text)}
+.code-tab[aria-selected="true"]{background:var(--grad);color:#22192B;font-weight:700}
+.copy-btn{margin-left:auto;display:flex;align-items:center;gap:6px;font-size:13px;color:var(--muted);border:1px solid var(--line);border-radius:999px;padding:0 var(--s4);min-height:40px;transition:all .3s}
+.copy-btn:hover{color:var(--text);border-color:var(--shard)}
+.copy-btn svg{width:14px;height:14px}
+pre{padding:var(--s6);overflow-x:auto;font-family:var(--mono);font-size:13.5px;line-height:1.9;color:#ece5f8}
+pre .cm{color:var(--faint)}
+@media(max-width:640px){pre{font-size:12px;padding:var(--s4)}}
+
+/* 模块地图 */
+.mods{display:grid;grid-template-columns:repeat(3,1fr);gap:var(--s4)}
+.mod{padding:var(--s6) var(--s5);transition:transform .45s var(--spring),border-color .3s,box-shadow .45s}
+.mod:hover{transform:translateY(-6px);border-color:var(--shard);box-shadow:0 24px 50px -24px color-mix(in srgb,var(--glow) 65%,transparent)}
+.mod code{font-family:var(--mono);font-size:13px;color:var(--shard)}
+.mod h3{font-family:var(--serif);font-size:17px;margin:var(--s2) 0 var(--s1)}
+.mod p{font-size:13.5px;color:var(--muted)}
+@media(max-width:900px){.mods{grid-template-columns:1fr}}
+
+footer{margin-top:var(--s24);border-top:1px solid var(--line-soft);padding:var(--s12) 0 calc(var(--s12) + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));position:relative;overflow:hidden}
+.foot-zodiac{text-align:center;font-size:13px;letter-spacing:1.1em;text-indent:1.1em;color:var(--faint);margin-bottom:var(--s10);white-space:nowrap;overflow:hidden}
+.foot-in{display:flex;gap:var(--s6);flex-wrap:wrap;align-items:flex-start;justify-content:space-between}
+.foot-in p{color:var(--muted);font-size:14px;max-width:36em}
+.foot-in .lic{font-family:var(--latin);font-size:13px;letter-spacing:.22em;color:var(--shard)}
+.foot-sign{text-align:center;margin-top:var(--s12);font-family:var(--latin);letter-spacing:.5em;text-indent:.5em;font-size:13px;color:var(--faint)}
+.foot-sign::before,.foot-sign::after{content:"";display:block;height:1px;background:linear-gradient(90deg,transparent,var(--line),transparent);margin:var(--s4) auto;max-width:520px}
+
+
+/* ===== 2026-12-23 UI 栈精修层 =====
+   UI UX Pro Max: glassmorphism(blur15/半透明/1px亮边)+对比度4.5+触控44+焦点可见
+   Emil: UI 动效 150-250ms 强 ease-out、按压 scale(.97)、hover 仅精细指针、精确 transition 属性
+   Magic UI: border-beam / marquee / shimmer / spotlight 边框光 / 光束 / dot-pattern
+   Taste: 等边距、卡片 hover 只抬 2px、按钮 step+press、无倾斜
+   Impeccable craft-floor: tabular 数字、标题 balance、滚动条/选区/焦点环随调色板 */
+html{scrollbar-color:var(--g3) var(--void)}
+::-webkit-scrollbar{width:10px}::-webkit-scrollbar-track{background:var(--void)}
+::-webkit-scrollbar-thumb{background:linear-gradient(var(--g3),var(--g4));border-radius:99px;border:2px solid var(--void)}
+:focus-visible{outline:2px solid var(--shard);outline-offset:3px;border-radius:6px}
+h1,h2,h3{text-wrap:balance}p{text-wrap:pretty}
+.stat b,.score-big,.fact,.dot{font-variant-numeric:tabular-nums}
+.skip{position:fixed;left:16px;top:-64px;z-index:99;background:var(--grad);color:#22192B;font-weight:700;
+  padding:12px 20px;border-radius:999px;transition:top .2s var(--ease-out)}
+.skip:focus{top:12px}
+/* 精确 transition（弃 all）+ Emil 时长 */
+.skin-btn{transition:border-color .2s var(--ease-out),color .2s var(--ease-out),box-shadow .2s var(--ease-out);min-height:44px}
+.motion-btn{transition:border-color .2s var(--ease-out),box-shadow .2s var(--ease-out);min-height:44px}
+.tab{transition:transform .2s var(--ease-out),color .2s var(--ease-out),border-color .2s var(--ease-out),background .2s var(--ease-out),box-shadow .2s var(--ease-out)}
+.step{transition:transform .22s var(--ease-out),border-color .2s var(--ease-out),box-shadow .22s var(--ease-out),background .2s var(--ease-out)}
+.swatch{width:44px;height:44px;transition:transform .22s var(--ease-out),border-color .2s,box-shadow .22s var(--ease-out)}
+.code-tab,.copy-btn{min-height:44px;transition:color .2s var(--ease-out),background .2s var(--ease-out),border-color .2s var(--ease-out),transform .16s var(--ease-out)}
+.dot{transition:transform .3s var(--ease-out),background .25s var(--ease-out),color .25s var(--ease-out),border-color .25s var(--ease-out)}
+.motion-btn{transition:border-color .2s var(--ease-out),box-shadow .2s var(--ease-out),transform .16s var(--ease-out)}
+.btn{transition:box-shadow .22s var(--ease-out),transform .16s var(--ease-out)}
+/* 按压反馈（Emil .97 / 100-160ms） */
+.btn:active,.tab:active,.step:active,.skin-btn:active,.motion-btn:active,.copy-btn:active,.code-tab:active{transform:scale(.97)}
+.swatch:active{transform:scale(.94)}
+@media(hover:none){.flow-node:hover,.mod:hover,.prop:hover,.step:hover,.tab:hover{transform:none}}
+/* hover 只抬 2px（Taste） */
+.flow-node:hover,.mod:hover,.prop:hover,.step:hover{transform:translateY(-2px)}
+/* 玻璃参数按 UI UX Pro Max 落值 */
+.glass{backdrop-filter:blur(var(--blur)) saturate(1.25);-webkit-backdrop-filter:blur(var(--blur)) saturate(1.25)}
+/* Magic UI · Border Beam */
+@property --beam-a{syntax:"<angle>";initial-value:0deg;inherits:false}
+.beam-border{position:relative}
+.beam-border::after{content:"";position:absolute;inset:0;border-radius:inherit;padding:1.5px;pointer-events:none;z-index:3;
+  background:conic-gradient(from var(--beam-a),transparent 0 72%,#fff 82%,var(--glow) 88%,transparent 96%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude;
+  animation:beamSpin 5.5s linear infinite}
+@keyframes beamSpin{to{--beam-a:360deg}}
+/* Magic UI · Spotlight 边框光（跟随指针的卡片描边） */
+.spot{--mx:50%;--my:50%}
+.spot .edge{position:absolute;inset:0;border-radius:inherit;padding:1px;pointer-events:none;opacity:0;transition:opacity .25s var(--ease-out);
+  background:radial-gradient(220px circle at var(--mx) var(--my),rgba(255,255,255,.95),var(--glow) 45%,transparent 70%);
+  -webkit-mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);-webkit-mask-composite:xor;
+  mask:linear-gradient(#000 0 0) content-box,linear-gradient(#000 0 0);mask-composite:exclude}
+@media(hover:hover) and (pointer:fine){.spot:hover .edge{opacity:1}}
+/* Magic UI · 首屏光束 */
+.hero-beams{position:absolute;inset:0;z-index:3;overflow:hidden;pointer-events:none;mix-blend-mode:screen}
+.hero-beams i{position:absolute;top:-30%;height:160%;width:120px;transform:rotate(18deg);
+  background:linear-gradient(90deg,transparent,color-mix(in srgb,var(--glow) 26%,transparent),rgba(255,255,255,.34),color-mix(in srgb,var(--glow) 26%,transparent),transparent);
+  filter:blur(14px);animation:beamDrift 9s var(--ease-in-out) infinite alternate}
+.hero-beams i:nth-child(1){left:52%}.hero-beams i:nth-child(2){left:66%;width:64px;animation-delay:-3s;opacity:.8}
+.hero-beams i:nth-child(3){left:82%;width:180px;animation-delay:-6s;opacity:.55}
+@keyframes beamDrift{from{transform:rotate(18deg) translateX(-46px);opacity:.55}to{transform:rotate(18deg) translateX(46px);opacity:1}}
+/* Magic UI · Shimmer 主按钮 + 标题流光 */
+.btn-main{background:linear-gradient(120deg,var(--g1),var(--g2) 68%,color-mix(in srgb,var(--g3) 42%,var(--g2)))}
+.btn-main::after{animation:shimmerSweep 4.5s var(--ease-in-out) infinite}
+@keyframes shimmerSweep{0%,55%{transform:translateX(-120%)}85%,100%{transform:translateX(120%)}}
+@keyframes shimmerBg{to{background-position:220% 0}}
+h1 .grad .ch{background-size:220% 100%;animation:chIn .9s var(--spring) both,shimmerBg 6s linear infinite}
+/* Magic UI · Marquee 跑马灯 */
+.marquee{overflow:hidden;border-bottom:1px solid var(--line-soft);padding:14px 0;position:relative;
+  -webkit-mask-image:linear-gradient(90deg,transparent,#000 10%,#000 90%,transparent);mask-image:linear-gradient(90deg,transparent,#000 10%,#000 90%,transparent)}
+.marquee-track{display:flex;gap:0;width:max-content;animation:marq 34s linear infinite}
+.marquee:hover .marquee-track{animation-play-state:paused}
+.marquee-track span{font-family:var(--latin);font-size:13px;letter-spacing:.34em;color:var(--shard);padding-right:3.2em;white-space:nowrap}
+.marquee-track b{color:#fff;font-weight:600;text-shadow:0 0 12px var(--glow)}
+@keyframes marq{to{transform:translateX(-50%)}}
+/* dot-pattern 氛围层 */
+.ambient::before{content:"";position:absolute;inset:0;opacity:.5;
+  background-image:radial-gradient(color-mix(in srgb,var(--shard) 16%,transparent) 1px,transparent 1.4px);
+  background-size:26px 26px;
+  -webkit-mask-image:radial-gradient(90% 70% at 50% 0%,#000,transparent 75%);mask-image:radial-gradient(90% 70% at 50% 0%,#000,transparent 75%)}
+/* Recharts 式对比条（真实口径数字，可点切换） */
+.chart{margin-top:var(--s8);border-top:1px solid var(--line-soft);padding-top:var(--s6);display:grid;gap:var(--s2)}
+.chart-row{display:grid;grid-template-columns:11em 1fr 4.2em;align-items:center;gap:var(--s4);width:100%;text-align:left;
+  min-height:44px;padding:0 var(--s3);border-radius:12px;transition:background .2s var(--ease-out),transform .16s var(--ease-out)}
+.chart-row:hover{background:var(--panel)}
+.chart-row:active{transform:scale(.99)}
+.chart-row .cl{font-size:13.5px;color:var(--muted)}
+.chart-row[aria-pressed="true"] .cl{color:var(--text);font-weight:700}
+.chart-track{height:10px;border-radius:99px;background:rgba(0,0,0,.45);border:1px solid var(--line-soft);overflow:hidden}
+.chart-track i{display:block;height:100%;border-radius:99px;background:var(--grad);opacity:.45;transition:opacity .25s var(--ease-out),width .7s var(--ease-out)}
+.chart-row[aria-pressed="true"] .chart-track i{opacity:1;box-shadow:0 0 14px color-mix(in srgb,var(--glow) 70%,transparent)}
+.chart-row .cv{font-family:var(--mono);font-size:13px;color:var(--shard);text-align:right;font-variant-numeric:tabular-nums}
+@media(max-width:560px){.chart-row{grid-template-columns:7.5em 1fr 3.6em;gap:var(--s2)}}
+/* Bento 模块地图（破同尺寸卡片阵） */
+#modules .mods{grid-template-columns:repeat(6,1fr)}
+#modules .mod:nth-child(1),#modules .mod:nth-child(2){grid-column:span 3}
+#modules .mod:nth-child(3),#modules .mod:nth-child(4),#modules .mod:nth-child(5){grid-column:span 2}
+#modules .mod:nth-child(6){grid-column:span 6;background:linear-gradient(120deg,var(--panel2),var(--panel) 55%)}
+@media(max-width:900px){#modules .mods{grid-template-columns:1fr}#modules .mod{grid-column:auto!important}}
+/* Sonner 式轻提示 */
+.toast{position:fixed;left:50%;bottom:calc(22px + max(env(safe-area-inset-bottom,0px),var(--bottom-padding,0px)));z-index:90;
+  transform:translate(-50%,16px) scale(.97);opacity:0;pointer-events:none;
+  display:flex;align-items:center;gap:var(--s2);font-size:14px;color:var(--text);
+  background:color-mix(in srgb,var(--void) 78%,transparent);border:1px solid var(--line);border-radius:999px;
+  padding:11px 20px;backdrop-filter:blur(var(--blur));box-shadow:0 18px 44px -14px rgba(0,0,0,.85),0 0 24px -10px var(--glow);
+  transition:transform .4s ease,opacity .4s ease}
+.toast.show{transform:translate(-50%,0) scale(1);opacity:1}
+.toast svg{width:15px;height:15px;color:var(--ok);flex:none}
+/* 轮换词 */
+@media(max-width:900px){.eyebrow{font-size:11.5px;letter-spacing:.14em;gap:8px}.eyebrow::before,.eyebrow::after{width:14px}}
+.rotate-word{display:inline-block;min-width:2.2em;color:#fff;text-shadow:0 0 14px var(--glow);transition:opacity .25s var(--ease-out),transform .25s var(--ease-out)}
+.rotate-word.out{opacity:0;transform:translateY(6px)}
+/* 色板 tooltip（Floating UI 式定位） */
+.swatch::after{content:attr(data-name);position:absolute;left:50%;bottom:calc(100% + 10px);transform:translate(-50%,4px);
+  font-family:var(--latin);font-size:11px;letter-spacing:.14em;white-space:nowrap;color:var(--text);
+  background:rgba(5,3,12,.92);border:1px solid var(--line);border-radius:8px;padding:5px 10px;
+  opacity:0;pointer-events:none;transition:opacity .18s var(--ease-out),transform .18s var(--ease-out);z-index:5}
+.swatch:hover::after,.swatch:focus-visible::after{opacity:1;transform:translate(-50%,0)}
+body.no-motion .beam-border::after,body.no-motion .marquee-track,body.no-motion .hero-beams i,body.no-motion .btn-main::after{animation:none!important}
+@media(prefers-reduced-motion:reduce){.beam-border::after,.marquee-track,.hero-beams i,.btn-main::after,h1 .grad .ch{animation:none!important}.toast{transition:opacity .2s ease}}
+
+/* 动效关闭 */
+body.no-motion *,body.no-motion *::before,body.no-motion *::after{animation:none!important;transition:none!important}
+body.no-motion{scroll-behavior:auto}
+body.no-motion .reveal,body.no-motion .ch{opacity:1;transform:none;filter:none}
+@media(prefers-reduced-motion:reduce){.reveal,.ch{opacity:1;transform:none;filter:none}.zodiac-track,.cube,.corona,.inscription{animation:none}}
+</style>
+</head>
+<body>
+<a class="skip" href="#arch">跳到架构</a>
+<div class="ambient" aria-hidden="true"></div>
+<canvas id="dust" aria-hidden="true"></canvas>
+
+<nav>
+  <div class="wrap nav-in">
+    <a class="brand" href="#top">Mnemo<em>-Sonnet</em></a>
+    <div class="nav-links">
+      <a href="#arch">架构</a><a href="#memory">四层记忆</a><a href="#results">实测</a>
+      <a href="#evolution">进化闭环</a><a href="#start">快速开始</a>
+    </div>
+    <button class="skin-btn" id="skinBtn" aria-pressed="false"><span class="dot-skin"></span><span id="skinLabel">银蝶蚀</span></button>
+  </div>
+</nav>
+
+<header class="hero" id="top" aria-label="电子星座星盘：权重、记忆、技能三颗星绕 Mnemo 核心运转，可拖拽 360 度旋转">
+  <canvas id="scene"></canvas>
+  <div class="hero-scrim" aria-hidden="true"></div>
+  <div class="hero-beams" aria-hidden="true"><i></i><i></i><i></i></div>
+  <div class="zodiac" aria-hidden="true"><div class="zodiac-track" id="zodiacTrack"></div></div>
+  <p class="side-scale l" aria-hidden="true">MEMORY · WEIGHTS · SKILLS · EVOLUTION</p>
+  <p class="side-scale r" aria-hidden="true">185152 PARAMS · PURE NUMPY · MITNC-1.0</p>
+
+  <div class="core-wrap" aria-hidden="true">
+    <svg class="inscription" viewBox="0 0 452 452">
+      <defs><path id="ringPath" d="M226,226 m-196,0 a196,196 0 1,1 392,0 a196,196 0 1,1 -392,0"/></defs>
+      <text><textPath href="#ringPath">MNEMO · SONNET · MEMORY × WEIGHTS × SKILLS · EVOLVE · REMEMBER · α β γ δ ε ζ η θ · MNEMO · SONNET ·</textPath></text>
+    </svg>
+    <div class="corona"></div>
+    <div class="cube-scene"><div class="cube" id="cube"></div></div>
+  </div>
+
+  <div class="wrap hero-in">
+    <div>
+      <span class="eyebrow">記憶駆動 ・ 自我進化 ・ <span class="rotate-word" id="rotateWord">权重</span></span>
+      <h1 id="heroTitle">能力不只在权重里，<br>在<span class="grad">记忆的闭环</span>中生长</h1>
+      <p class="lede">Mnemo-Sonnet 是一个记忆驱动的自我进化模型：<b>权重 × 记忆 × 技能</b>。纯 numpy 字符级 Transformer 协议层（185,152 参数）守住工具调用的格式，ReAct Agent 负责思考，四层记忆沉淀经验，自动进化闭环把经验变成能力。</p>
+      <div class="cta">
+        <a class="btn btn-main magnetic" href="https://github.com/HLY-0601/mnemo-sonnet-agent" target="_blank" rel="noopener">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M15 22v-4a4.8 4.8 0 0 0-1-3.5c3 0 6-2 6-5.5.08-1.25-.27-2.48-1-3.5.28-1.15.28-2.35 0-3.5 0 0-1 0-3 1.5-2.64-.5-5.36-.5-8 0C6 2 5 2 5 2c-.3 1.15-.3 2.35 0 3.5A5.403 5.403 0 0 0 4 9c0 3.5 3 5.5 6 5.5-.39.49-.68 1.05-.85 1.65-.17.6-.22 1.23-.15 1.85v4"/><path d="M9 18c-4.51 2-5-2-7-2"/></svg>
+          GitHub 仓库</a>
+        <a class="btn btn-ghost magnetic" href="#start">零依赖跑通
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></a>
+      </div>
+      <div class="stats beam-border">
+        <div class="stat"><b data-count="185152">0</b><span>协议层参数 · 纯 numpy</span></div>
+        <div class="stat"><b data-count="4">0</b><span>层记忆 · 工作/情景/语义/程序</span></div>
+        <div class="stat"><b>12/13</b><span>真模型级联 · Hermes-3 3B</span></div>
+        <div class="stat"><b>MITNC</b><span>许可 · MITNC-1.0</span></div>
+      </div>
+    </div>
+  </div>
+
+  <div class="hero-foot">
+    <p class="drag-hint">按住左右拖 · 360° 旋转星盘</p>
+    <button class="motion-btn" id="motionBtn" aria-pressed="true">起伏・开</button>
+  </div>
+</header>
+
+<div class="wrap">
+  <div class="theme-bar">
+    <p>静奢渐变</p>
+    <div class="swatches" id="swatches"></div>
+    <span class="theme-name" id="themeName">04 · SMOKED IRIS</span>
+  </div>
+</div>
+
+<div class="marquee" aria-hidden="true"><div class="marquee-track"><div style="display:flex"><span><b>WEIGHTS</b> 185,152</span><span><b>MEMORY</b> 四层</span><span><b>SKILLS</b> 技能库</span><span><b>EVOLUTION</b> 闭环</span><span>PURE NUMPY</span><span>REACT AGENT</span><span>RULE · 不编造</span><span>12/13 真模型</span><span>MITNC-1.0</span><span>記憶 × 技能 × 權重</span></div><div style="display:flex"><span><b>WEIGHTS</b> 185,152</span><span><b>MEMORY</b> 四层</span><span><b>SKILLS</b> 技能库</span><span><b>EVOLUTION</b> 闭环</span><span>PURE NUMPY</span><span>REACT AGENT</span><span>RULE · 不编造</span><span>12/13 真模型</span><span>MITNC-1.0</span><span>記憶 × 技能 × 權重</span></div></div></div>
+
+<main class="wrap">
+
+<section id="arch">
+  <div class="sec-head reveal">
+    <span class="sec-num" aria-hidden="true">01</span>
+    <p class="sec-tag">ARCHITECTURE</p>
+    <h2>思考与格式，<span class="grad">分开进化</span></h2>
+    <p>大模型擅长想，却不擅长把工具调用写得一字不差；小模型反之。Mnemo-Sonnet 把两者级联：planner 只负责想清楚，规则层与协议层负责把参数原样抄对——参数必须是任务里的完整词，抄不出来就回退，绝不编造。</p>
+  </div>
+  <div class="flow reveal">
+    <div class="flow-node glass spot">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 2a7 7 0 0 1 7 7c0 2.4-1.2 4.2-2.5 5.7-.9 1-1.5 2.3-1.5 3.8V19a2 2 0 0 1-2 2h-2a2 2 0 0 1-2-2v-.5c0-1.5-.6-2.8-1.5-3.8C6.2 13.2 5 11.4 5 9a7 7 0 0 1 7-7z"/></svg></div>
+      <h3>Planner</h3><p>任意基座模型，只回答「调哪个工具、参数是什么」。</p><code>API / GGUF / 模拟</code>
+    </div>
+    <div class="flow-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+    <div class="flow-node glass spot">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/><path d="m9 12 2 2 4-4"/></svg></div>
+      <h3>规则层</h3><p>校验参数是任务中的完整词。编造的参数被拒绝，planner 可以想，不能编。</p><code>rule / rule_certain</code>
+    </div>
+    <div class="flow-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+    <div class="flow-node glass spot">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="4" width="16" height="16" rx="2"/><rect x="9" y="9" width="6" height="6"/><path d="M9 2v2M15 2v2M9 20v2M15 20v2M2 9h2M2 15h2M20 9h2M20 15h2"/></svg></div>
+      <h3>协议层</h3><p>纯 numpy 字符级 Transformer，185,152 参数，兜底生成合法的工具调用格式。</p><code>d64 / L3 / H4</code>
+    </div>
+    <div class="flow-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M12 5l7 7-7 7"/></svg></div>
+    <div class="flow-node glass spot">
+      <div class="ic"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-2.64-6.36"/><path d="M21 3v6h-6"/></svg></div>
+      <h3>ReAct Agent</h3><p>执行工具、观察结果、写入记忆，下一轮带着经验继续。</p><code>sea/agent</code>
+    </div>
+  </div>
+  <div class="formula reveal beam-border">能力 = <span class="fx">权重 × 记忆 × 技能</span>
+    <small>权重决定下限，记忆与技能决定它能长多高</small>
+  </div>
+</section>
+
+<div class="beam" aria-hidden="true"></div>
+
+<section id="memory">
+  <div class="sec-head reveal">
+    <span class="sec-num" aria-hidden="true">02</span>
+    <p class="sec-tag">MEMORY ENGINE</p>
+    <h2>四层记忆，<span class="grad">各记各的</span></h2>
+    <p>统一记忆引擎 <code style="font-family:var(--mono);font-size:13px;color:var(--shard)">sea/memory</code> 把经验按用途分层存放，召回时按相关度拼进上下文。点一层看看它记什么。</p>
+  </div>
+  <div class="tabs reveal" role="tablist" id="memTabs"></div>
+  <div class="mem-panel glass spot reveal" id="memPanel"></div>
+</section>
+
+<div class="beam" aria-hidden="true"></div>
+
+<section id="results">
+  <div class="sec-head reveal">
+    <span class="sec-num" aria-hidden="true">03</span>
+    <p class="sec-tag">MEASURED, NOT CLAIMED</p>
+    <h2>实测数字，<span class="grad">分口径报</span></h2>
+    <p>13 例真 OOD（分布外）任务。换一种配置，数字的含义完全不同——所以每个数字都标注它是怎么测出来的。</p>
+  </div>
+  <div class="cascade glass spot reveal beam-border">
+    <div class="tabs" role="tablist" id="cascadeTabs" style="margin-bottom:0"></div>
+    <div class="score-row">
+      <span class="score-big" id="scoreBig">12/13</span>
+      <p class="score-cap" id="scoreCap"></p>
+    </div>
+    <div class="bar"><i id="scoreBar"></i></div>
+    <div class="dots" id="scoreDots"></div>
+    <p class="cascade-note" id="scoreNote"></p>
+    <div class="chart" id="cascadeChart" aria-label="四种口径成绩对比，可点选切换"></div>
+  </div>
+  <div class="props reveal">
+    <div class="prop glass spot">
+      <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-3.6 8-10V5l-8-3-8 3v7c0 6.4 8 10 8 10z"/></svg>不会比不用更差</h3>
+      <p>用「只说工具名、不给参数」的弱 planner 测：级联 = 单独 = <b>71%</b>。planner 想不清楚时自动回退，不会自信地输出错误。</p>
+    </div>
+    <div class="prop glass spot">
+      <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="m5.5 5.5 13 13"/></svg>规则层不编造</h3>
+      <p>铁律：参数必须是任务里的完整词。用故意编造参数的恶意 planner 验证过——规则层拒绝，回退协议层。<b>planner 可以想，不能编。</b></p>
+    </div>
+    <div class="prop glass spot">
+      <h3><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 17l6-6 4 4 8-8"/><path d="M14 7h7v7"/></svg>收益随 planner 变强</h3>
+      <p>模拟 planner 给出 <b>13/13</b> 的架构上界；换成真模型 Hermes-3 3B 仍有 <b>12/13</b>。planner 越强，级联越接近上界。</p>
+    </div>
+  </div>
+  <div class="pitfall reveal">
+    <b>同一个坑，踩了三次。</b>第一版用 <code>value in task</code> 判断参数合法性——planner 说调用 <code>search</code>，任务是「什么是 Elasticsearch？」，<code>search</code> 恰好是子串，朴素检查放行了。第二版按 <code>\w</code> 切词，但 Python 的 <code>\w</code> 匹配中文，「什么是Nginx」被当成一整块。最终修法：显式按 ASCII 词 / 中文字符分词，中文视为分隔符。<b>字符串匹配要用词边界</b>——这个教训在本项目第三次出现。
+  </div>
+</section>
+
+<div class="beam" aria-hidden="true"></div>
+
+<section id="evolution">
+  <div class="sec-head reveal">
+    <span class="sec-num" aria-hidden="true">04</span>
+    <p class="sec-tag">EVOLUTION LOOP</p>
+    <h2>自动<span class="grad">进化闭环</span></h2>
+    <p>经验不只是存起来：评估器给每轮表现打分，SFT 构建器把成功轨迹变成训练数据，技能库把可复用的做法沉淀下来。点每一步看它做什么。</p>
+  </div>
+  <div class="loop-steps reveal" id="loopSteps"></div>
+  <div class="mem-panel glass spot reveal" id="loopPanel" style="margin-top:var(--s6)"></div>
+</section>
+
+<div class="beam" aria-hidden="true"></div>
+
+<section id="start">
+  <div class="sec-head reveal">
+    <span class="sec-num" aria-hidden="true">05</span>
+    <p class="sec-tag">QUICKSTART</p>
+    <h2>零依赖，<span class="grad">先跑起来</span></h2>
+    <p>克隆仓库，一条命令跑通演示；其余入口按需取用。</p>
+  </div>
+  <div class="row reveal">
+    <div class="c16">
+      <div class="code-box beam-border">
+        <div class="code-head">
+          <div id="codeTabs" role="tablist" style="display:flex;gap:var(--s1);flex-wrap:wrap"></div>
+          <button class="copy-btn" id="copyBtn">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="9" y="9" width="12" height="12" rx="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/></svg>
+            <span id="copyLabel">复制</span>
+          </button>
+        </div>
+        <pre id="codePre"></pre>
+      </div>
+    </div>
+    <div class="c8">
+      <div class="mods" style="grid-template-columns:1fr">
+        <div class="mod glass spot"><code>scripts/run_demo.py</code><h3>演示</h3><p>零依赖跑通完整链路：Agent、记忆、工具调用。</p></div>
+        <div class="mod glass spot"><code>scripts/cascade_demo.py</code><h3>级联实测</h3><p>复现本页的 13 例 OOD 数字，planner 可换真模型。</p></div>
+        <div class="mod glass spot"><code>scripts/train_numpy_model.py</code><h3>训协议层</h3><p>合成协议语料 480 对，900 步训出 evo1 权重，末批 loss 0.051。</p></div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<div class="beam" aria-hidden="true"></div>
+
+<section id="modules">
+  <div class="sec-head reveal">
+    <span class="sec-num" aria-hidden="true">06</span>
+    <p class="sec-tag">MODULE MAP</p>
+    <h2>仓库<span class="grad">地图</span></h2>
+  </div>
+  <div class="mods reveal">
+    <div class="mod glass spot"><code>sea/agent/</code><h3>ReAct Agent</h3><p>思考—行动—观察循环与工具调用，planner 接口可插拔。</p></div>
+    <div class="mod glass spot"><code>sea/memory/</code><h3>记忆引擎</h3><p>工作 / 情景 / 语义 / 程序四层，向量索引与时序事实图。</p></div>
+    <div class="mod glass spot"><code>sea/evolution/</code><h3>进化闭环</h3><p>评估器、进化循环、SFT 数据构建。</p></div>
+    <div class="mod glass spot"><code>sea/model/</code><h3>协议层模型</h3><p>纯 numpy 字符级 Transformer，185,152 参数，可复现训练。</p></div>
+    <div class="mod glass spot"><code>sea/fusion/</code><h3>融合层</h3><p>planner 与协议层的级联融合，含规则校验与回退。</p></div>
+    <div class="mod glass spot"><code>sea/orch/</code><h3>多 Agent 编排</h3><p>多个 Agent 之间的任务编排与协作。</p></div>
+  </div>
+</section>
+
+</main>
+
+<footer>
+  <p class="foot-zodiac" aria-hidden="true">♈︎ ♉︎ ♊︎ ♋︎ ♌︎ ♍︎ ♎︎ ♏︎ ♐︎ ♑︎ ♒︎ ♓︎</p>
+  <div class="wrap foot-in">
+    <div>
+      <p class="brand" style="margin-bottom:var(--s3)">Mnemo<em>-Sonnet</em></p>
+      <p>记忆驱动的自我进化模型。数字来历见仓库 MODEL_CARD.md；协议层权重可由训练脚本复现，不靠一份无法验证的旧权重。</p>
+    </div>
+    <div>
+      <p class="lic">LICENSE · MITNC-1.0</p>
+      <p style="margin-top:var(--s2)"><a href="https://github.com/HLY-0601/mnemo-sonnet-agent" target="_blank" rel="noopener" style="color:var(--shard);padding:var(--s2) 0;display:inline-block">github.com/HLY-0601/mnemo-sonnet-agent</a></p>
+    </div>
+  </div>
+  <p class="foot-sign">MNEMO &amp; SONNET</p>
+</footer>
+<div class="toast" id="toast" role="status" aria-live="polite"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg><span id="toastText"></span></div>
+<script>
+(function(){
+"use strict";
+var reduced = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+var motionOn = !reduced;
+var silver = false;
+var motionBtn = document.getElementById("motionBtn");
+function applyMotion(){
+  document.body.classList.toggle("no-motion", !motionOn);
+  motionBtn.setAttribute("aria-pressed", String(motionOn));
+  motionBtn.textContent = motionOn ? "起伏・开" : "起伏・关";
+}
+motionBtn.addEventListener("click", function(){ motionOn = !motionOn; applyMotion(); if(motionOn) startLoops(); else drawScene(performance.now()); });
+applyMotion();
+
+/* 黄道带 */
+var zod = "♈︎ ♉︎ ♊︎ ♋︎ ♌︎ ♍︎ ♎︎ ♏︎ ♐︎ ♑︎ ♒︎ ♓︎ ";
+document.getElementById("zodiacTrack").textContent = (zod.repeat(6)) + (zod.repeat(6));
+
+/* 魔方刻字 */
+var GLYPHS = ["記","憶","權","技","夢","零","星","月","銀","雪","愛","環","進","化","核","芯","光","軸","環","夢","零","記","憶","權","技","星","月"];
+var FACES = ["f-front","f-back","f-right","f-left","f-top","f-bottom"];
+var cube = document.getElementById("cube");
+FACES.forEach(function(fc, fi){
+  var face = document.createElement("div"); face.className = "face " + fc;
+  for (var i = 0; i < 9; i++){
+    var s = document.createElement("span");
+    s.textContent = (i === 4) ? ["記","憶","權","技","夢","零"][fi] : GLYPHS[(fi*9+i) % GLYPHS.length];
+    face.appendChild(s);
+  }
+  cube.appendChild(face);
+});
+
+/* 标题逐字入场 */
+var h1 = document.getElementById("heroTitle");
+(function splitTitle(){
+  var idx = 0;
+  function walk(node){
+    Array.prototype.slice.call(node.childNodes).forEach(function(n){
+      if (n.nodeType === 3){
+        var frag = document.createDocumentFragment();
+        n.textContent.split("").forEach(function(c){
+          var s = document.createElement("span"); s.className = "ch"; s.textContent = c;
+          s.style.animationDelay = (idx++ * 55) + "ms"; frag.appendChild(s);
+        });
+        node.replaceChild(frag, n);
+      } else if (n.nodeType === 1 && n.tagName !== "BR") walk(n);
+    });
+  }
+  walk(h1);
+  requestAnimationFrame(function(){
+    h1.querySelectorAll(".ch").forEach(function(c){ c.classList.add("in"); });
+  });
+})();
+
+/* 静奢渐变主题 */
+var THEMES = [
+  ["Cashmere Sand","#F6F1E9","#DFD1BF","#9D8C7A","#2F2721"],
+  ["Velvet Bordeaux","#F6ECEE","#D5A7B1","#7E3546","#2A0E16"],
+  ["Nordic Fjord","#EDF3F7","#A3BED0","#3A617E","#0F1F2E"],
+  ["Smoked Iris","#F2EEF6","#C8BCD6","#6D5B7E","#22192B"],
+  ["Amber Dusk","#FAF2E2","#E4BE82","#A66332","#2C170C"],
+  ["Champagne Slate","#F9F5EB","#E2D4B7","#8B8780","#242321"],
+  ["Venetian Clay","#F8ECE4","#DFB39E","#A85848","#3B1E1B"],
+  ["Silver Noir","#F5F5F3","#C4C5C1","#5A5C60","#131416"],
+  ["Obsidian Pine","#E8EFEA","#8FA89B","#1E4D45","#0B1F1C"],
+  ["Kyoto Matcha","#F5F3E8","#C9CFAF","#68734A","#252A18"]
+];
+var swatches = document.getElementById("swatches");
+var themeName = document.getElementById("themeName");
+THEMES.forEach(function(t, idx){
+  var b = document.createElement("button");
+  b.className = "swatch";
+  b.style.background = "linear-gradient(135deg," + t[1] + "," + t[2] + " 38%," + t[3] + " 72%," + t[4] + ")";
+  b.setAttribute("aria-label", "主题 " + t[0]);
+  b.setAttribute("aria-pressed", idx === 3 ? "true" : "false");
+  b.addEventListener("click", function(){
+    var r = document.documentElement.style;
+    r.setProperty("--g1", t[1]); r.setProperty("--g2", t[2]);
+    r.setProperty("--g3", t[3]); r.setProperty("--g4", t[4]);
+    themeName.textContent = ("0" + (idx + 1)).slice(-2) + " · " + t[0].toUpperCase();
+    swatches.querySelectorAll(".swatch").forEach(function(x){ x.setAttribute("aria-pressed","false"); });
+    b.setAttribute("aria-pressed","true");
+    readPalette(); if (!motionOn) drawScene(performance.now());
+  });
+  swatches.appendChild(b);
+});
+
+/* 紫星座 ↔ 银蝶蚀 */
+var skinBtn = document.getElementById("skinBtn");
+var skinLabel = document.getElementById("skinLabel");
+skinBtn.addEventListener("click", function(){
+  silver = !silver;
+  document.body.classList.toggle("silver", silver);
+  skinBtn.setAttribute("aria-pressed", String(silver));
+  skinLabel.textContent = silver ? "电子星座" : "银蝶蚀";
+  readPalette(); if (!motionOn) drawScene(performance.now());
+});
+
+/* ============ 头图场景（Canvas） ============ */
+var hero = document.querySelector(".hero");
+var cv = document.getElementById("scene");
+var ctx = cv.getContext("2d");
+var W = 0, H = 0, DPR = 1;
+var PAL = {};
+function readPalette(){
+  var cs = getComputedStyle(document.body);
+  ["--g1","--g2","--g3","--g4","--glow","--shard","--void"].forEach(function(k){
+    PAL[k.slice(2)] = cs.getPropertyValue(k).trim();
+  });
+}
+readPalette();
+function hexA(hex, a){
+  var h = hex.replace("#","");
+  if (h.length === 3) h = h.split("").map(function(c){return c+c;}).join("");
+  var n = parseInt(h, 16);
+  return "rgba(" + (n>>16&255) + "," + (n>>8&255) + "," + (n&255) + "," + a + ")";
+}
+/* 确定性伪随机，保证代码墙稳定 */
+function RNG(seed){ return function(){ seed = (seed * 16807) % 2147483647; return (seed - 1) / 2147483646; }; }
+
+var CODE_LINES = [
+  "0xA9 0x11 0xC0 0xDE 0x7F","const recall = memory.query(task, k=8)",
+  "if (param in task_words) rule_certain()",".glass === true ? hold(e) : release()",
+  "class MemoryEngine: working|episodic","semantic.npz · facts.json · skill_lib",
+  "def cascade(planner, protocol):","  return rule or formatter.fallback()",
+  "185152 params · d64 L3 H4 · numpy","loss 0.051 · steps 900 · evo1",
+  "react.think().act().observe().store()","evaluator.score(golden) -> sft.jsonl",
+  "weights × memory × skills","α β γ δ ε ζ η θ ι κ λ μ",
+  "0xDE 0xAD 0xBE 0xEF 0x42","while True: evolve()  # 起伏",
+  "tokenizer: ascii_word | cjk_sep","search ≠ memory_search  // 词边界",
+  "lora.adapter_1 <- success_traces","planner.can_think(); planner.cannot_fabricate()"
+];
+var panels = [], shards = [], flies = [], stars = [], sparks = [], constel = [];
+function buildField(){
+  var rnd = RNG(20261223);
+  panels = []; shards = []; flies = []; stars = []; sparks = []; constel = [];
+  var mobile = W < 760;
+  var np = mobile ? 7 : 14;
+  for (var i = 0; i < np; i++){
+    panels.push({x:rnd()*W, y:rnd()*H, w:180+rnd()*340, h:90+rnd()*220, seed:Math.floor(rnd()*1e6), dark:rnd()<.3});
+  }
+  var ns = mobile ? 26 : 52;
+  for (i = 0; i < ns; i++) shards.push({x:rnd(), y:rnd(), s:4+rnd()*15, r:rnd()*Math.PI, vr:(rnd()-.5)*.004, vx:(rnd()-.5)*.00012, vy:(rnd()-.5)*.00008, o:.35+rnd()*.6});
+  var nf = mobile ? 8 : 15;
+  for (i = 0; i < nf; i++) flies.push({x:rnd(), y:rnd(), s:.5+rnd()*1.15, ph:rnd()*Math.PI*2, sp:.5+rnd()*.9, vx:(rnd()-.5)*.00022, vy:(rnd()-.5)*.00016, o:.5+rnd()*.5});
+  var nst = mobile ? 130 : 260;
+  for (i = 0; i < nst; i++) stars.push({x:rnd(), y:rnd(), r:rnd()*1.4+.3, ph:rnd()*Math.PI*2});
+  for (i = 0; i < 7; i++) sparks.push({x:.08+rnd()*.88, y:.1+rnd()*.8, s:14+rnd()*30, ph:rnd()*Math.PI*2});
+  /* 星座连线 + 诗性标签 */
+  var labels = ["記憶・〇七","硝子の月","ほしゆめ","双子月","秒針座","銀の蝶","夢の核"];
+  for (i = 0; i < labels.length; i++){
+    var cx0 = .06 + rnd()*.88, cy0 = .12 + rnd()*.72, pts = [];
+    for (var j = 0; j < 4; j++) pts.push({x:cx0+(rnd()-.5)*.13, y:cy0+(rnd()-.5)*.16});
+    constel.push({pts:pts, label:labels[i], lx:cx0+.02, ly:cy0-.05});
+  }
+}
+function resize(){
+  DPR = Math.min(2, window.devicePixelRatio || 1);
+  W = hero.clientWidth; H = hero.clientHeight;
+  cv.width = W * DPR; cv.height = H * DPR;
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+  buildField();
+  if (!motionOn) drawScene(performance.now());
+}
+window.addEventListener("resize", resize);
+
+var angle = .7, vel = 0, dragging = false, lastX = 0, tilt = 0;
+hero.addEventListener("pointerdown", function(e){
+  if (e.target.closest("a,button")) return;
+  dragging = true; lastX = e.clientX; vel = 0;
+  try{ hero.setPointerCapture(e.pointerId); }catch(_){}
+});
+hero.addEventListener("pointermove", function(e){
+  if (!dragging) return;
+  var dx = e.clientX - lastX; lastX = e.clientX;
+  angle += dx * .011; vel = dx * .011;
+  if (!motionOn) drawScene(performance.now());
+});
+function endDrag(){ dragging = false; }
+hero.addEventListener("pointerup", endDrag);
+hero.addEventListener("pointercancel", endDrag);
+
+var NODES = [
+  {name:"权重", sub:"WEIGHTS", desc:"185,152 参数"},
+  {name:"记忆", sub:"MEMORY", desc:"四层沉淀"},
+  {name:"技能", sub:"SKILLS", desc:"可复用做法"}
+];
+
+function drawCodeWall(t, par){
+  ctx.save();
+  ctx.font = "11px 'JetBrains Mono',monospace";
+  panels.forEach(function(p, pi){
+    var x = p.x + par * (6 + pi * 1.6), y = p.y;
+    var rnd = RNG(p.seed);
+    if (p.dark){
+      ctx.fillStyle = "rgba(2,1,8,.88)"; ctx.fillRect(x, y, p.w, p.h);
+      ctx.strokeStyle = hexA(PAL.shard, .16); ctx.lineWidth = 1; ctx.strokeRect(x+.5, y+.5, p.w, p.h);
+    } else {
+      ctx.strokeStyle = hexA(PAL.shard, .1); ctx.strokeRect(x+.5, y+.5, p.w, p.h);
+      var rows = Math.floor(p.h / 17);
+      for (var r = 0; r < rows; r++){
+        var line = CODE_LINES[Math.floor(rnd() * CODE_LINES.length)];
+        ctx.fillStyle = hexA(PAL.shard, .1 + rnd() * .22);
+        ctx.fillText(line, x + 10 + rnd() * 26, y + 18 + r * 17, p.w - 20);
+      }
+      /* 像素点阵 */
+      for (var k = 0; k < 46; k++){
+        ctx.fillStyle = hexA(PAL.shard, .08 + rnd() * .4);
+        var s = 2 + rnd() * 5;
+        ctx.fillRect(x + rnd() * p.w, y + rnd() * p.h, s, s * .62);
+      }
+      /* 横向数据条 */
+      ctx.fillStyle = hexA(PAL.glow, .13);
+      ctx.fillRect(x, y + rnd() * p.h, p.w * (.4 + rnd() * .6), 5);
+    }
+  });
+  /* 虚线刻度带 */
+  ctx.strokeStyle = hexA(PAL.shard, .2); ctx.setLineDash([7, 9]); ctx.lineWidth = 1;
+  [0.22, 0.58, 0.84].forEach(function(f){
+    ctx.beginPath(); ctx.moveTo(0, H * f + par * 4); ctx.lineTo(W, H * f - 30 + par * 4); ctx.stroke();
+  });
+  ctx.setLineDash([]);
+  ctx.restore();
+}
+function drawSilk(t){
+  ctx.save();
+  for (var i = 0; i < 9; i++){
+    ctx.beginPath();
+    var base = H * (i / 8), amp = 46 + i * 9;
+    for (var x = -40; x <= W + 40; x += 26){
+      var y = base + Math.sin(x * .0022 + t * .00022 + i * 1.35) * amp
+                  + Math.sin(x * .006 - t * .00016 + i) * 20;
+      if (x === -40) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    }
+    var grd = ctx.createLinearGradient(0, base - amp, 0, base + amp);
+    grd.addColorStop(0, "rgba(255,255,255,0)");
+    grd.addColorStop(.5, "rgba(232,234,238," + (0.05 + (i % 3) * 0.028) + ")");
+    grd.addColorStop(1, "rgba(255,255,255,0)");
+    ctx.strokeStyle = grd; ctx.lineWidth = 54; ctx.stroke();
+  }
+  /* 两条彗尾光带 */
+  [[.02,.72,.3,.2],[.98,.1,.66,.62]].forEach(function(c, ci){
+    ctx.beginPath();
+    ctx.moveTo(W*c[0], H*c[1]);
+    ctx.quadraticCurveTo(W*((c[0]+c[2])/2), H*(c[1]+.24), W*c[2], H*c[3]);
+    ctx.strokeStyle = "rgba(240,242,246,.34)"; ctx.lineWidth = 2.2;
+    ctx.shadowColor = "rgba(255,255,255,.85)"; ctx.shadowBlur = 14; ctx.stroke();
+    ctx.shadowBlur = 0;
+  });
+  ctx.restore();
+}
+function drawSpark(x, y, s, a){
+  ctx.save(); ctx.globalAlpha = a;
+  var g = ctx.createRadialGradient(x, y, 0, x, y, s);
+  g.addColorStop(0, "rgba(255,255,255,.95)");
+  g.addColorStop(.25, hexA(PAL.glow, .55));
+  g.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = g;
+  ctx.beginPath();
+  ctx.moveTo(x, y - s); ctx.quadraticCurveTo(x, y, x + s, y);
+  ctx.quadraticCurveTo(x, y, x, y + s); ctx.quadraticCurveTo(x, y, x - s, y);
+  ctx.quadraticCurveTo(x, y, x, y - s); ctx.fill();
+  ctx.restore();
+}
+function drawButterfly(f, t){
+  var x = f.x * W + Math.sin(t * .0003 * f.sp + f.ph) * 34;
+  var y = f.y * H + Math.cos(t * .00024 * f.sp + f.ph * 2) * 26;
+  var flap = Math.abs(Math.sin(t * .006 * f.sp + f.ph));
+  var s = 15 * f.s;
+  ctx.save(); ctx.translate(x, y); ctx.rotate(Math.sin(t * .0004 + f.ph) * .5);
+  ctx.globalAlpha = f.o;
+  [-1, 1].forEach(function(side){
+    var w = s * (0.32 + flap * 0.78);
+    var g = ctx.createLinearGradient(0, 0, side * w, -s);
+    g.addColorStop(0, "rgba(255,255,255,.92)");
+    g.addColorStop(.6, "rgba(205,210,218,.55)");
+    g.addColorStop(1, "rgba(140,146,156,.25)");
+    ctx.fillStyle = g;
+    ctx.beginPath();
+    ctx.ellipse(side * w * .55, -s * .34, w * .58, s * .42, side * -.55, 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath();
+    ctx.ellipse(side * w * .44, s * .36, w * .46, s * .34, side * .6, 0, Math.PI * 2); ctx.fill();
+  });
+  ctx.fillStyle = "rgba(240,242,246,.95)";
+  ctx.beginPath(); ctx.ellipse(0, 0, 1.8, s * .52, 0, 0, Math.PI * 2); ctx.fill();
+  ctx.restore();
+}
+function drawScene(t){
+  if (!W) return;
+  var cx = W > 900 ? W * .69 : W * .5;
+  var cy = W > 900 ? H * .40 : 215;
+  var R = Math.min(W, H);
+  /* 底 */
+  var bg = ctx.createRadialGradient(cx, cy, 0, cx, cy, Math.max(W, H) * .78);
+  bg.addColorStop(0, hexA(PAL.g3, silver ? .16 : .34));
+  bg.addColorStop(.45, PAL.void);
+  bg.addColorStop(1, "#000");
+  ctx.fillStyle = bg; ctx.fillRect(0, 0, W, H);
+
+  var par = Math.sin(angle) * 14;
+  if (silver) drawSilk(t); else drawCodeWall(t, par);
+
+  /* 星尘 */
+  stars.forEach(function(st){
+    var tw = .35 + .65 * Math.abs(Math.sin(t * .0011 + st.ph));
+    ctx.fillStyle = "rgba(255,255,255," + (tw * .75) + ")";
+    ctx.beginPath(); ctx.arc(st.x * W + par * .4, st.y * H, st.r, 0, Math.PI * 2); ctx.fill();
+  });
+
+  /* 星座连线 + 标签 */
+  ctx.save();
+  constel.forEach(function(c){
+    ctx.strokeStyle = hexA(PAL.shard, .34); ctx.lineWidth = 1;
+    ctx.beginPath();
+    c.pts.forEach(function(p, i){
+      var x = p.x * W + par, y = p.y * H;
+      if (i === 0) ctx.moveTo(x, y); else ctx.lineTo(x, y);
+    });
+    ctx.stroke();
+    c.pts.forEach(function(p){
+      ctx.fillStyle = "rgba(255,255,255,.9)";
+      ctx.beginPath(); ctx.arc(p.x * W + par, p.y * H, 1.8, 0, Math.PI * 2); ctx.fill();
+    });
+    ctx.font = "12px 'Noto Serif SC',serif";
+    ctx.fillStyle = hexA(PAL.shard, .78);
+    ctx.fillText(c.label, c.lx * W + par, c.ly * H);
+  });
+  ctx.restore();
+
+  /* 竖直光轴 */
+  var axis = ctx.createLinearGradient(0, 0, 0, H);
+  axis.addColorStop(0, "rgba(255,255,255,0)");
+  axis.addColorStop(.5, hexA(PAL.glow, .5));
+  axis.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = axis; ctx.fillRect(cx - 1, 0, 2, H);
+  /* 顶部月牙 */
+  ctx.save();
+  ctx.strokeStyle = "rgba(255,255,255,.85)"; ctx.lineWidth = 2;
+  ctx.shadowColor = PAL.glow; ctx.shadowBlur = 16;
+  ctx.beginPath(); ctx.arc(cx, 96, 30, Math.PI * .15, Math.PI * .85); ctx.stroke();
+  ctx.restore();
+
+  /* 轨道环群（斜椭圆，几十条细线） */
+  ctx.save(); ctx.translate(cx, cy); ctx.rotate(-.32 + Math.sin(angle) * .05);
+  var rings = W < 760 ? 22 : 36;
+  for (var i = 0; i < rings; i++){
+    var f = i / rings;
+    var rx = R * (.24 + f * .72), ry = rx * (.34 + f * .3);
+    ctx.beginPath();
+    ctx.ellipse(Math.sin(i * 1.7) * 9, Math.cos(i * 2.3) * 6, rx, ry, 0, 0, Math.PI * 2);
+    ctx.strokeStyle = hexA(PAL.shard, .05 + (1 - f) * .3);
+    ctx.lineWidth = i % 7 === 0 ? 1.4 : .7;
+    ctx.stroke();
+  }
+  /* 一条粗亮主环 */
+  ctx.beginPath(); ctx.ellipse(0, 0, R * .52, R * .52 * .46, 0, 0, Math.PI * 2);
+  ctx.strokeStyle = "rgba(255,255,255,.5)"; ctx.lineWidth = 1.6;
+  ctx.shadowColor = PAL.glow; ctx.shadowBlur = 12; ctx.stroke(); ctx.shadowBlur = 0;
+  ctx.restore();
+
+  /* 黄道刻度齿圈 */
+  ctx.save(); ctx.translate(cx, cy);
+  var tickR = (W > 900 ? 196 : 116);
+  for (i = 0; i < 72; i++){
+    var a = angle * .35 + i * Math.PI * 2 / 72;
+    var long = i % 6 === 0;
+    ctx.strokeStyle = hexA(PAL.shard, long ? .8 : .38);
+    ctx.lineWidth = long ? 1.6 : 1;
+    ctx.beginPath();
+    ctx.moveTo(Math.cos(a) * tickR, Math.sin(a) * tickR);
+    ctx.lineTo(Math.cos(a) * (tickR + (long ? 15 : 8)), Math.sin(a) * (tickR + (long ? 15 : 8)));
+    ctx.stroke();
+    if (i % 6 === 0){
+      ctx.save();
+      ctx.translate(Math.cos(a) * (tickR + 30), Math.sin(a) * (tickR + 30));
+      ctx.rotate(a + Math.PI / 2);
+      ctx.fillStyle = hexA(PAL.shard, .75);
+      ctx.beginPath(); ctx.moveTo(0, -6); ctx.lineTo(5, 5); ctx.lineTo(-5, 5); ctx.closePath(); ctx.fill();
+      ctx.restore();
+    }
+  }
+  ctx.restore();
+
+  /* 核心辉光（魔方之下） */
+  var halo = ctx.createRadialGradient(cx, cy, 0, cx, cy, R * .42);
+  halo.addColorStop(0, "rgba(255,255,255,.5)");
+  halo.addColorStop(.3, hexA(PAL.glow, .34));
+  halo.addColorStop(1, "rgba(255,255,255,0)");
+  ctx.fillStyle = halo;
+  ctx.beginPath(); ctx.arc(cx, cy, R * .42, 0, Math.PI * 2); ctx.fill();
+
+  /* 三颗星：权重 / 记忆 / 技能（拖拽 360°） */
+  var orbitRx = R * .52, orbitRy = orbitRx * .46, rot = -.32;
+  var pts = NODES.map(function(n, i2){
+    var a2 = angle + i2 * Math.PI * 2 / 3;
+    var ex = Math.cos(a2) * orbitRx, ey = Math.sin(a2) * orbitRy;
+    return {n:n, x:cx + ex * Math.cos(rot) - ey * Math.sin(rot),
+            y:cy + ex * Math.sin(rot) + ey * Math.cos(rot), d:Math.sin(a2)};
+  }).sort(function(p, q){ return p.d - q.d; });
+  pts.forEach(function(p){
+    var scale = .72 + (p.d + 1) / 2 * .5;
+    var r = 42 * scale;
+    ctx.strokeStyle = hexA(PAL.shard, .2 + (p.d + 1) / 2 * .45);
+    ctx.lineWidth = 1;
+    ctx.beginPath(); ctx.moveTo(cx, cy); ctx.lineTo(p.x, p.y); ctx.stroke();
+    var ng = ctx.createRadialGradient(p.x - r * .3, p.y - r * .3, 0, p.x, p.y, r);
+    ng.addColorStop(0, "rgba(255,255,255,.34)");
+    ng.addColorStop(.55, "rgba(8,6,18,.88)");
+    ng.addColorStop(1, "rgba(8,6,18,.94)");
+    ctx.fillStyle = ng;
+    ctx.beginPath(); ctx.arc(p.x, p.y, r, 0, Math.PI * 2); ctx.fill();
+    ctx.strokeStyle = "rgba(255,255,255,.9)"; ctx.lineWidth = 1.6;
+    ctx.shadowColor = PAL.glow; ctx.shadowBlur = 18 * scale;
+    ctx.stroke(); ctx.shadowBlur = 0;
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#fff";
+    ctx.font = "700 " + (18 * scale) + "px 'Noto Serif SC',serif";
+    ctx.fillText(p.n.name, p.x, p.y + 2);
+    ctx.font = (8.5 * scale) + "px 'JetBrains Mono',monospace";
+    ctx.fillStyle = hexA(PAL.shard, .95);
+    ctx.fillText(p.n.sub, p.x, p.y + 17 * scale);
+    ctx.font = "11px 'Noto Sans SC',sans-serif";
+    ctx.fillStyle = hexA(PAL.shard, .8);
+    ctx.fillText(p.n.desc, p.x, p.y + r + 19);
+    ctx.textAlign = "left";
+  });
+
+  /* 漂浮元素：菱形碎片 / 银蝶 */
+  if (silver){
+    flies.forEach(function(f){
+      f.x += f.vx; f.y += f.vy;
+      if (f.x < -.05) f.x = 1.05; if (f.x > 1.05) f.x = -.05;
+      if (f.y < -.05) f.y = 1.05; if (f.y > 1.05) f.y = -.05;
+      drawButterfly(f, t);
+    });
+  } else {
+    shards.forEach(function(s){
+      s.x += s.vx; s.y += s.vy; s.r += s.vr;
+      if (s.x < -.03) s.x = 1.03; if (s.x > 1.03) s.x = -.03;
+      if (s.y < -.03) s.y = 1.03; if (s.y > 1.03) s.y = -.03;
+      var x = s.x * W + par * 1.6, y = s.y * H;
+      ctx.save(); ctx.translate(x, y); ctx.rotate(s.r);
+      ctx.globalAlpha = s.o;
+      var g2 = ctx.createLinearGradient(-s.s, 0, s.s, 0);
+      g2.addColorStop(0, hexA(PAL.shard, .25));
+      g2.addColorStop(.5, "rgba(255,255,255,.95)");
+      g2.addColorStop(1, hexA(PAL.glow, .5));
+      ctx.fillStyle = g2;
+      ctx.beginPath();
+      ctx.moveTo(0, -s.s * .42); ctx.lineTo(s.s, 0); ctx.lineTo(0, s.s * .42); ctx.lineTo(-s.s, 0);
+      ctx.closePath(); ctx.fill();
+      ctx.restore();
+    });
+  }
+  /* 四芒星 */
+  sparks.forEach(function(sp){
+    drawSpark(sp.x * W + par, sp.y * H, sp.s, .45 + .55 * Math.abs(Math.sin(t * .0013 + sp.ph)));
+  });
+}
+
+/* 正文星尘 */
+var dust = document.getElementById("dust");
+var dctx = dust.getContext("2d");
+var dustPts = [];
+function resizeDust(){
+  dust.width = innerWidth; dust.height = innerHeight;
+  var rnd = RNG(777); dustPts = [];
+  for (var i = 0; i < 90; i++) dustPts.push({x:rnd(), y:rnd(), r:rnd()*1.3+.3, ph:rnd()*Math.PI*2});
+}
+window.addEventListener("resize", resizeDust); resizeDust();
+function drawDust(t){
+  dctx.clearRect(0, 0, dust.width, dust.height);
+  dustPts.forEach(function(p){
+    dctx.fillStyle = "rgba(255,255,255," + (.14 + .3 * Math.abs(Math.sin(t * .0009 + p.ph))) + ")";
+    dctx.beginPath(); dctx.arc(p.x * dust.width, p.y * dust.height, p.r, 0, Math.PI * 2); dctx.fill();
+  });
+}
+
+var rafId = null;
+function loop(t){
+  rafId = requestAnimationFrame(loop);
+  if (!dragging){
+    if (Math.abs(vel) > .0004){ angle += vel; vel *= .945; }
+    else angle += .0032;
+  }
+  var heroVisible = window.scrollY < H * 1.15;
+  if (heroVisible) drawScene(t);
+  drawDust(t);
+}
+function startLoops(){
+  if (rafId === null && motionOn) rafId = requestAnimationFrame(loop);
+}
+resize();
+if (motionOn) startLoops(); else { drawScene(performance.now()); drawDust(performance.now()); }
+document.addEventListener("visibilitychange", function(){
+  if (document.hidden){ if (rafId !== null){ cancelAnimationFrame(rafId); rafId = null; } }
+  else startLoops();
+});
+
+/* 磁吸按钮 + 聚光卡 */
+if (window.matchMedia("(hover:hover)").matches){
+  document.querySelectorAll(".magnetic").forEach(function(el){
+    el.addEventListener("pointermove", function(e){
+      var r = el.getBoundingClientRect();
+      var dx = e.clientX - (r.left + r.width / 2), dy = e.clientY - (r.top + r.height / 2);
+      el.style.transform = "translate(" + dx * .22 + "px," + dy * .34 + "px)";
+    });
+    el.addEventListener("pointerleave", function(){
+      el.style.transition = "transform .6s cubic-bezier(.34,1.8,.64,1)";
+      el.style.transform = "";
+      setTimeout(function(){ el.style.transition = ""; }, 620);
+    });
+  });
+  document.addEventListener("pointermove", function(e){
+    var card = e.target.closest && e.target.closest(".spot");
+    if (!card) return;
+    var r = card.getBoundingClientRect();
+    card.style.setProperty("--mx", (e.clientX - r.left) + "px");
+    card.style.setProperty("--my", (e.clientY - r.top) + "px");
+  }, {passive:true});
+}
+
+/* 数字计数 */
+function countUp(elm){
+  var target = +elm.dataset.count;
+  if (!motionOn){ elm.textContent = target.toLocaleString("en-US"); return; }
+  var t0 = performance.now(), dur = 1500;
+  (function tick(t){
+    var p = Math.min(1, (t - t0) / dur);
+    var eased = 1 - Math.pow(1 - p, 3);
+    elm.textContent = Math.round(target * eased).toLocaleString("en-US");
+    if (p < 1) requestAnimationFrame(tick);
+  })(t0);
+}
+document.querySelectorAll(".hero [data-count]").forEach(countUp);
+
+/* 滚动入场（IO + 位置兜底） */
+var revealEls = Array.prototype.slice.call(document.querySelectorAll(".reveal"));
+function revealOne(elm){ elm.classList.add("in"); }
+function checkReveals(){
+  var vh = window.innerHeight || document.documentElement.clientHeight;
+  revealEls = revealEls.filter(function(elm){
+    var r = elm.getBoundingClientRect();
+    if (r.top < vh + 140 && r.bottom > -140){ revealOne(elm); return false; }
+    return true;
+  });
+}
+if ("IntersectionObserver" in window){
+  var io = new IntersectionObserver(function(entries){
+    entries.forEach(function(en){
+      if (!en.isIntersecting) return;
+      revealOne(en.target); io.unobserve(en.target);
+    });
+  }, {threshold:.06, rootMargin:"0px 0px 100px 0px"});
+  revealEls.forEach(function(x){ io.observe(x); });
+}
+window.addEventListener("scroll", checkReveals, {passive:true});
+window.addEventListener("resize", checkReveals);
+checkReveals(); setInterval(checkReveals, 800);
+
+/* 四层记忆 */
+var MEMORY = [
+  {name:"工作记忆", en:"WORKING", desc:"当前任务的上下文，容量 20 条，超出自动挤出最旧的。想什么、做到哪一步，都在这里，不落盘成长期经验。",
+   facts:["working_capacity = 20","先进先出","当前任务上下文"]},
+  {name:"情景记忆", en:"EPISODIC", desc:"发生过什么：一次次具体的经历以向量形式存入索引，下次遇到相似处境时按相关度召回，而不是从零开始。",
+   facts:["episodic.npz 向量索引","按相关度召回","具体经历"]},
+  {name:"语义记忆", en:"SEMANTIC", desc:"知道什么：从经历中提炼出的事实与知识，默认写入层。召回时拼进上下文，让 Agent 带着已知事实做决定；另有时序事实图记录事实随时间的变化。",
+   facts:["semantic.npz 向量索引","facts.json 时序图","默认写入层"]},
+  {name:"程序记忆", en:"PROCEDURAL", desc:"会做什么：技能库存放可复用的做法——成功轨迹沉淀成技能，下次同类任务直接调用。这是「技能」在公式里独立成项的原因。",
+   facts:["SkillLibrary 技能库","成功轨迹沉淀","同类任务复用"]}
+];
+var memTabs = document.getElementById("memTabs");
+var memPanel = document.getElementById("memPanel");
+function panelHTML(m){
+  return '<span class="edge" aria-hidden="true"></span><div class="ring-deco" aria-hidden="true"></div><div class="fade-swap"><p class="sec-tag" style="margin-bottom:var(--s2)">' + m.en + '</p><h3>' + m.name + '</h3><p>' + m.desc + '</p><div class="mem-facts">' +
+    m.facts.map(function(f){ return '<span class="fact">' + f + '</span>'; }).join("") + "</div></div>";
+}
+function showMemory(idx){
+  memTabs.querySelectorAll(".tab").forEach(function(t,i){ t.setAttribute("aria-selected", String(i===idx)); });
+  memPanel.innerHTML = panelHTML(MEMORY[idx]);
+}
+MEMORY.forEach(function(m, i){
+  var b = document.createElement("button");
+  b.className = "tab"; b.textContent = m.name; b.setAttribute("role","tab");
+  b.addEventListener("click", function(){ showMemory(i); });
+  memTabs.appendChild(b);
+});
+showMemory(0);
+
+/* 级联实测 */
+var CASCADE = [
+  {name:"真模型级联", score:"12/13", pct:92, ok:12,
+   cap:"Hermes-3-Llama-3.2-3B（GGUF，llama-server 本地推理）当 planner，2026-12-07 本地实测。",
+   note:"13 例全部走 rule / rule_certain 提取，零 formatter 回退。唯一失败是 planner 自身的工具混淆：「什么是Nginx？」被判成 memory_search（参数 Nginx 抄对了）——正是模板里专门提醒的 search / memory_search 边界，3B 模型仍会踩。"},
+  {name:"模拟 planner（上界）", score:"13/13", pct:100, ok:13,
+   cap:"模拟 planner 给出正确答案时级联的成绩，代表架构本身的上界，不是真模型成绩。",
+   note:"13 例全部走 rule 提取，零 formatter 回退——规则层是确定性的，planner 想得清楚，协议层就不用干活。这一行证明的是架构有效，不是某个模型有多强。"},
+  {name:"协议层单独 evo1", score:"9/13", pct:69, ok:9,
+   cap:"没有 planner，只有 185,152 参数的纯 numpy 协议层。权重由仓库脚本可复现训练（900 步，末批 loss 0.051）。",
+   note:"失败集中在 calculator 表达式抄写的收尾边界（多抄 / 少抄一两个字符）与个别工具误判。注：历史 evo5 权重曾测得 62%，但权重未随仓发布、无法从克隆复现，与 evo1 不是同一份权重，数字不可直接比较。"},
+  {name:"弱 planner", score:"71% = 71%", pct:71, ok:-1,
+   cap:"「只说工具名、不给参数」的弱 planner：级联成绩与不用级联完全相同。",
+   note:"这是三条关键性质的第一条——不会比不用更差。planner 想不清楚时系统自动回退到协议层单独工作，不会因为多了一层就自信地输出错误。"}
+];
+var cascadeTabs = document.getElementById("cascadeTabs");
+var scoreBig = document.getElementById("scoreBig"), scoreCap = document.getElementById("scoreCap"),
+    scoreBar = document.getElementById("scoreBar"), scoreDots = document.getElementById("scoreDots"),
+    scoreNote = document.getElementById("scoreNote");
+function showCascade(idx){
+  cascadeTabs.querySelectorAll(".tab").forEach(function(t,i){ t.setAttribute("aria-selected", String(i===idx)); });
+  var c = CASCADE[idx];
+  scoreBig.textContent = c.score;
+  scoreCap.textContent = c.cap;
+  scoreNote.textContent = c.note;
+  scoreBar.style.width = "0";
+  requestAnimationFrame(function(){ requestAnimationFrame(function(){ scoreBar.style.width = c.pct + "%"; }); });
+  scoreDots.innerHTML = "";
+  if (c.ok >= 0){
+    for (var i = 0; i < 13; i++){
+      var d = document.createElement("span");
+      d.className = "dot " + (i < c.ok ? "ok" : "no");
+      d.textContent = i < c.ok ? "✓" : "✕";
+      d.style.transitionDelay = (motionOn ? i * 45 : 0) + "ms";
+      scoreDots.appendChild(d);
+    }
+  } else {
+    scoreDots.innerHTML = '<span class="fact">级联 71%</span><span class="fact">单独 71%</span><span class="fact">差值 0 — 回退生效</span>';
+  }
+}
+CASCADE.forEach(function(c, i){
+  var b = document.createElement("button");
+  b.className = "tab"; b.textContent = c.name; b.setAttribute("role","tab");
+  b.addEventListener("click", function(){ showCascade(i); });
+  cascadeTabs.appendChild(b);
+});
+showCascade(0);
+
+/* 进化闭环 */
+var LOOP = [
+  {name:"执行", en:"ACT", desc:"ReAct Agent 带着召回的记忆与技能执行任务，完整轨迹被记录下来——做了什么、工具返回什么、哪一步卡住。",
+   facts:["sea/agent/react.py","轨迹记录"]},
+  {name:"评估", en:"EVALUATE", desc:"评估器对照黄金集给本轮表现打分，区分成功轨迹与失败轨迹。没有评估，进化就只是堆数据。",
+   facts:["sea/evolution/evaluator.py","examples/golden.json"]},
+  {name:"构建训练数据", en:"BUILD SFT", desc:"SFT 构建器把成功轨迹整理成训练样本，失败案例则成为约束与规则的来源——比如词边界那条铁律。",
+   facts:["sea/evolution/sft_builder.py","data/evolution/sft.jsonl"]},
+  {name:"训练与沉淀", en:"TRAIN & KEEP", desc:"真基座走 LoRA 微调，协议层可纯 numpy 重训；可复用的做法沉淀进技能库。下一轮执行时，权重、记忆、技能都比上一轮多一点。",
+   facts:["scripts/train_lora.py","SkillLibrary","sea/evolution/loop.py"]}
+];
+var loopSteps = document.getElementById("loopSteps");
+var loopPanel = document.getElementById("loopPanel");
+function showLoop(idx){
+  loopSteps.querySelectorAll(".step").forEach(function(t,i){ t.setAttribute("aria-pressed", String(i===idx)); });
+  loopPanel.innerHTML = panelHTML(LOOP[idx]);
+}
+LOOP.forEach(function(m, i){
+  var b = document.createElement("button");
+  b.className = "step glass spot"; b.setAttribute("aria-pressed","false");
+  b.innerHTML = '<span class="n">STEP 0' + (i+1) + '</span><h3>' + m.name + '</h3><p>' + m.desc.split("。")[0] + '。</p>';
+  b.addEventListener("click", function(){ showLoop(i); });
+  loopSteps.appendChild(b);
+});
+showLoop(0);
+
+/* 代码页签 */
+var CODE = [
+  {name:"零依赖演示", code:"python scripts/run_demo.py"},
+  {name:"跑一轮进化", code:"python scripts/evolve.py --tasks examples/tasks.json --golden examples/golden.json"},
+  {name:"真模型级联", code:"# 先起本地 planner（Hermes-3 3B，OpenAI 兼容接口）\nllama-server -m Hermes-3-Llama-3.2-3B.Q4_K_M.gguf --host 127.0.0.1 --port 8080 -c 4096\n\nSEA_API_BASE=http://127.0.0.1:8080/v1 SEA_API_KEY=local \\\n  python scripts/cascade_demo.py --planner api --model hermes-3"},
+  {name:"纯 numpy 协议层", code:"# 训练 evo1 权重（900 步，末批 loss 0.051）\npython scripts/train_numpy_model.py --steps 900 --out models/mnemo_sonnet_evo1.npz\n\n# 协议层单独实测：9/13\npython scripts/cascade_demo.py --planner none --evo models/mnemo_sonnet_evo1.npz"},
+  {name:"真基座 LoRA", code:"python scripts/train_lora.py --model Qwen/Qwen2.5-0.5B-Instruct \\\n  --data data/evolution/sft.jsonl --out data/evolution/adapter_1"}
+];
+var codeTabs = document.getElementById("codeTabs");
+var codePre = document.getElementById("codePre");
+var currentCode = "";
+function showCode(idx){
+  codeTabs.querySelectorAll(".code-tab").forEach(function(t,i){ t.setAttribute("aria-selected", String(i===idx)); });
+  currentCode = CODE[idx].code;
+  codePre.innerHTML = currentCode.replace(/&/g,"&amp;").replace(/</g,"&lt;")
+    .split("\n").map(function(line){
+      return line.trim().indexOf("#") === 0 ? '<span class="cm">' + line + "</span>" : line;
+    }).join("\n");
+  document.getElementById("copyLabel").textContent = "复制";
+}
+CODE.forEach(function(c, i){
+  var b = document.createElement("button");
+  b.className = "code-tab"; b.textContent = c.name; b.setAttribute("role","tab");
+  b.addEventListener("click", function(){ showCode(i); });
+  codeTabs.appendChild(b);
+});
+showCode(0);
+document.getElementById("copyBtn").addEventListener("click", function(){
+  var label = document.getElementById("copyLabel");
+  function done(){ label.textContent = "已复制"; setTimeout(function(){ label.textContent = "复制"; }, 1600); }
+  if (navigator.clipboard && navigator.clipboard.writeText){
+    navigator.clipboard.writeText(currentCode).then(done, function(){ label.textContent = "复制失败"; });
+  } else {
+    var ta = document.createElement("textarea");
+    ta.value = currentCode; document.body.appendChild(ta); ta.select();
+    try { document.execCommand("copy"); done(); } catch(e){ label.textContent = "复制失败"; }
+    ta.remove();
+  }
+});
+
+/* ===== UI 栈精修层 JS ===== */
+/* Sonner 式 toast */
+var toastEl=document.getElementById("toast"),toastText=document.getElementById("toastText"),toastTimer=null;
+function toast(msg){toastText.textContent=msg;toastEl.classList.add("show");
+  clearTimeout(toastTimer);toastTimer=setTimeout(function(){toastEl.classList.remove("show");},2200);}
+document.getElementById("copyBtn").addEventListener("click",function(){setTimeout(function(){
+  if(document.getElementById("copyLabel").textContent==="已复制")toast("命令已复制，去终端粘贴运行");},60);});
+document.getElementById("swatches").addEventListener("click",function(e){
+  var b=e.target.closest(".swatch");if(b)toast("静奢渐变 · "+b.getAttribute("data-name"));});
+skinBtn.addEventListener("click",function(){toast(silver?"已切到银蝶蚀 · 银白灰阶":"已切回电子星座 · 黑紫星盘");});
+motionBtn.addEventListener("click",function(){toast(motionOn?"起伏开 · 星盘运转":"起伏关 · 画面静止");});
+/* 色板 tooltip 名 */
+swatches.querySelectorAll(".swatch").forEach(function(b,i){b.setAttribute("data-name",THEMES[i][0].toUpperCase());});
+/* Spotlight 边框光层注入 */
+document.querySelectorAll(".spot").forEach(function(c){
+  var e=document.createElement("span");e.className="edge";e.setAttribute("aria-hidden","true");c.appendChild(e);});
+/* 轮换词 权重/记忆/技能 */
+var rw=document.getElementById("rotateWord"),rwWords=["权重","记忆","技能"],rwIdx=0;
+setInterval(function(){if(!motionOn||document.hidden)return;
+  rw.classList.add("out");setTimeout(function(){rwIdx=(rwIdx+1)%3;rw.textContent=rwWords[rwIdx];rw.classList.remove("out");},260);},2600);
+/* 级联对比条（与页签联动） */
+var chart=document.getElementById("cascadeChart");
+CASCADE.forEach(function(c,i){
+  var row=document.createElement("button");row.className="chart-row";row.setAttribute("aria-pressed",String(i===0));
+  row.innerHTML='<span class="cl">'+(i===3?'弱 planner（级联 / 单独）':c.name)+'</span><span class="chart-track"><i style="width:'+c.pct+'%"></i></span><span class="cv">'+c.score+'</span>';
+  row.addEventListener("click",function(){showCascade(i);syncChart(i);});
+  chart.appendChild(row);});
+function syncChart(idx){chart.querySelectorAll(".chart-row").forEach(function(r,i){r.setAttribute("aria-pressed",String(i===idx));});}
+cascadeTabs.addEventListener("click",function(e){var t=e.target.closest(".tab");if(!t)return;
+  syncChart(Array.prototype.indexOf.call(cascadeTabs.children,t));});
+/* 页签键盘左右切换（Radix 式） */
+[memTabs,cascadeTabs,codeTabs].forEach(function(list){
+  list.addEventListener("keydown",function(e){
+    if(e.key!=="ArrowRight"&&e.key!=="ArrowLeft")return;
+    var tabs=Array.prototype.slice.call(list.children);
+    var cur=tabs.indexOf(document.activeElement);if(cur<0)return;
+    e.preventDefault();
+    var next=tabs[(cur+(e.key==="ArrowRight"?1:-1)+tabs.length)%tabs.length];
+    next.focus();next.click();});});
+})();
+</script>
+</body>
+</html>
