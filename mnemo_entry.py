@@ -57,6 +57,11 @@ def _frozen_run_isolated(code, entry=None, kwargs=None, timeout=5.0):
 
 
 def main() -> int:
+    for _stream in (sys.stdout, sys.stderr):
+        try:
+            _stream.reconfigure(encoding="utf-8", errors="replace")
+        except Exception:
+            pass
     if CHILD_FLAG in sys.argv[1:]:
         return _run_child()
 
