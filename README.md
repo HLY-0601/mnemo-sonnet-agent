@@ -32,3 +32,9 @@ MCP server 之间做工具级拦截。构建：`cd mcpscope && go build .`，
 ## 更新日志
 
 见 [CHANGELOG.md](CHANGELOG.md)；快速上手见 [QUICKSTART.md](QUICKSTART.md)。
+
+## License
+
+[![License: MITNC-1.0](https://img.shields.io/badge/License-MITNC--1.0-red.svg)](https://github.com/the-shop/mitnc/blob/main/LICENSE)
+
+MIT + NO CLAUDE License (MITNC-1.0) — see [LICENSE](LICENSE).

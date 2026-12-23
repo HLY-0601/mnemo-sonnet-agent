@@ -8,7 +8,7 @@ One static binary. Zero dependencies. No account, no cloud, no telemetry.
 
 [![Go](https://img.shields.io/badge/go-1.23%2B-00ADD8?logo=go&logoColor=white)](https://go.dev)
 [![deps](https://img.shields.io/badge/dependencies-0-brightgreen)](#design)
-[![license](https://img.shields.io/badge/license-MIT-blue)](LICENSE)
+[![license](https://img.shields.io/badge/License-MITNC--1.0-red)](LICENSE)
 [![tests](https://img.shields.io/badge/tests-13%20passing-brightgreen)](#verification)
 
 ![mcpscope demo](docs/assets/demo.gif)
@@ -307,4 +307,4 @@ matchers. Run `go test ./... -race` before sending.
 
 ## License
 
-MIT.
+MITNC-1.0 — see [LICENSE](LICENSE).
