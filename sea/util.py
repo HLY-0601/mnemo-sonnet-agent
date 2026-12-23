@@ -136,19 +136,53 @@ def _eval_node(node: ast.AST) -> Any:
     raise ValueError(f"不允许的语法: {type(node).__name__}")
 
 
+_MAX_EXPR_NODES_NUMERIC = 200
+_MAX_ABS_RESULT = 10 ** 100
+
 def safe_eval(expression: str) -> Any:
-    """受限算术求值：只允许字面量与运算符，幂/结果量级有上限。"""
+    """Numeric-only evaluator: no names, calls, attributes, containers.
+
+    Magnitude is bounded at the AST level, so nested-container blowups
+    (e.g. [[0]*100000]*100000) and huge powers are rejected before eval.
+    """
     if not isinstance(expression, str):
         raise ValueError("表达式必须是字符串")
-    if len(expression) > _MAX_EXPR_LEN:
-        raise ValueError("表达式过长")
     tree = ast.parse(expression, mode="eval")
-    if sum(1 for _ in ast.walk(tree)) > _MAX_EXPR_NODES:
-        raise ValueError("表达式过于复杂")
-    try:
-        return _eval_node(tree)
-    except RecursionError as e:
-        raise ValueError("表达式嵌套过深") from e
+    nodes = list(ast.walk(tree))
+    if len(nodes) > _MAX_EXPR_NODES_NUMERIC:
+        raise ValueError("表达式过长")
+    for node in nodes:
+        if isinstance(node, ast.Expression):
+            continue
+        if isinstance(node, ast.BinOp) and isinstance(
+                node.op, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod, ast.Pow)):
+            if isinstance(node.op, ast.Pow):
+                exp = node.right
+                if isinstance(exp, ast.UnaryOp) and isinstance(exp.op, ast.USub):
+                    exp = exp.operand
+                if not (isinstance(exp, ast.Constant) and isinstance(exp.value, (int, float))
+                        and not isinstance(exp.value, bool) and abs(exp.value) <= 100):
+                    raise ValueError("幂指数过大或非常量")
+            continue
+        if isinstance(node, ast.UnaryOp) and isinstance(node.op, (ast.UAdd, ast.USub)):
+            continue
+        if isinstance(node, ast.Constant) and isinstance(node.value, (int, float)) \
+                and not isinstance(node.value, bool):
+            if abs(node.value) > _MAX_ABS_RESULT:
+                raise ValueError("数值过大")
+            continue
+        if isinstance(node, (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod,
+                             ast.Pow, ast.UAdd, ast.USub, ast.Load)):
+            continue
+        raise ValueError(f"不允许的语法: {type(node).__name__}")
+    result = eval(compile(tree, "<calc>", "eval"), {"__builtins__": {}}, {})
+    if not isinstance(result, (int, float)) or isinstance(result, bool):
+        raise ValueError("结果不是数字")
+    if isinstance(result, float) and not math.isfinite(result):
+        raise ValueError("结果不是有限数")
+    if abs(result) > _MAX_ABS_RESULT:
+        raise ValueError("结果过大")
+    return result
 
 
 class _SafeExecTimeout(BaseException):
@@ -278,6 +312,112 @@ def safe_exec_failed(namespace: Dict[str, Any], output: str = "") -> Optional[st
         if marker in (output or ""):
             return output[output.index(marker):].strip()
     return None
+
+
+# --- Isolated execution -------------------------------------------------
+# Untrusted code never runs in this process. It runs in a child Python
+# with: no network namespace (unshare -n when available), rlimits on
+# CPU/memory/file-size/open-files/processes, a throwaway cwd, a minimal
+# environment, and a hard wall-clock timeout that kills the process
+# group. Restricted builtins inside the child are defence in depth only;
+# the process boundary is the actual sandbox.
+_CHILD_RUNNER = r"""
+import io, json, sys
+from contextlib import redirect_stdout
+_NAMES = ("abs","min","max","sum","len","round","sorted","range",
+          "enumerate","zip","int","float","str","bool","list",
+          "dict","set","tuple","print","isinstance",
+          "Exception","ValueError","TypeError","RuntimeError","KeyError",
+          "IndexError","ZeroDivisionError","AssertionError",
+          "StopIteration","NotImplementedError")
+_ALLOWED = {n: __builtins__[n] if isinstance(__builtins__, dict) else getattr(__builtins__, n)
+            for n in _NAMES}
+try:
+    import resource
+    resource.setrlimit(resource.RLIMIT_AS, (512*1024*1024,)*2)
+    resource.setrlimit(resource.RLIMIT_FSIZE, (0,0))
+    resource.setrlimit(resource.RLIMIT_NOFILE, (64,64))
+    resource.setrlimit(resource.RLIMIT_NPROC, (0,0))
+except Exception:
+    pass
+req = json.load(sys.stdin)
+g = {"__builtins__": dict(_ALLOWED)}
+buf = io.StringIO()
+out = {"ok": True, "result": None, "stdout": "", "error": None}
+try:
+    with redirect_stdout(buf):
+        exec(req["code"], g)
+        entry = req.get("entry")
+        if entry:
+            fn = g.get(entry)
+            if not callable(fn):
+                raise NameError(f"entry {entry!r} not defined")
+            out["result"] = fn(**(req.get("kwargs") or {}))
+    json.dumps(out["result"])  # result must be JSON-serialisable
+except BaseException as e:
+    out.update(ok=False, result=None, error=f"{type(e).__name__}: {e}")
+out["stdout"] = buf.getvalue()[:20000]
+sys.stdout.write(json.dumps(out, ensure_ascii=False))
+"""
+
+def run_isolated(code: str, entry: Optional[str] = None,
+                 kwargs: Optional[Dict[str, Any]] = None,
+                 timeout: float = 5.0) -> Tuple[bool, Any, str]:
+    """Run untrusted code in an isolated child process.
+
+    Returns (ok, result, stdout_or_error). If entry names a function
+    defined by code, it is called with kwargs inside the child and its
+    JSON-serialisable return value comes back as result.
+    """
+    import shutil, subprocess
+    if not isinstance(code, str):
+        return False, None, f"[执行错误] TypeError: code 必须是 str，收到 {type(code).__name__}"
+    if timeout is None or isinstance(timeout, bool) or not isinstance(timeout, (int, float)) \
+            or not math.isfinite(timeout) or timeout <= 0:
+        return False, None, "[执行错误] ValueError: timeout 必须为正数"
+    timeout = float(timeout)
+    payload = json.dumps({"code": code, "entry": entry, "kwargs": kwargs or {}})
+    cmd = [sys.executable, "-I", "-c", _CHILD_RUNNER]
+    bwrap = shutil.which("bwrap")
+    unshare = shutil.which("unshare")
+    if bwrap:
+        binds = []
+        for path in ("/usr", "/lib", "/lib64", sys.prefix):
+            if os.path.isdir(path) and path not in binds:
+                binds += ["--ro-bind", path, path]
+        cmd = [bwrap, "--unshare-all", "--die-with-parent", *binds,
+               "--tmpfs", "/tmp", "--tmpfs", os.path.expanduser("~"),
+               "--dev", "/dev", "--chdir", "/tmp", "--"] + cmd
+    elif unshare:
+        cmd = [unshare, "-n", "--"] + cmd
+
+    def _limits():
+        import resource
+        resource.setrlimit(resource.RLIMIT_CPU, (max(1, int(timeout)), max(1, int(timeout)) + 1))
+
+    with tempfile.TemporaryDirectory(prefix="mnemo-sandbox-") as cwd:
+        proc = subprocess.Popen(
+            cmd, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE, text=True, cwd=cwd,
+            env={"PATH": os.environ.get("PATH", ""), "PYTHONHASHSEED": "0"},
+            preexec_fn=_limits if os.name == "posix" else None,
+            start_new_session=True)
+        try:
+            stdout, stderr = proc.communicate(payload, timeout=timeout + 2)
+        except subprocess.TimeoutExpired:
+            try:
+                os.killpg(proc.pid, signal.SIGKILL)
+            except (ProcessLookupError, PermissionError):
+                proc.kill()
+            proc.wait()
+            return False, None, "[执行错误] TimeoutError: 超时已终止"
+    try:
+        out = json.loads(stdout)
+    except (ValueError, TypeError):
+        return False, None, f"[执行错误] 子进程异常退出: {(stderr or stdout)[:500]}"
+    if not out.get("ok"):
+        return False, None, f"[执行错误] {out.get('error')}"
+    return True, out.get("result"), out.get("stdout", "")
 
 
 def ensure_dir(path: str) -> str:

@@ -6,7 +6,7 @@ import threading
 from typing import Any, Callable, Dict, List, Optional, Tuple
 
 from ..types import MemoryLayer
-from ..util import safe_eval, safe_exec
+from ..util import run_isolated, safe_eval
 
 ToolFn = Callable[..., str]
 _REGISTRY: Dict[str, Dict[str, Any]] = {}
@@ -73,7 +73,7 @@ def calculator(expression: str) -> str:
 @register_tool("python_exec", "【只有用户直接给代码时才用】在受限沙箱中执行 Python 代码片段。"
                 "用户说「查查X / 了解X」时用 search，不要自己写 print", {"code": "Python 代码"})
 def python_exec(code: str) -> str:
-    _, out = safe_exec(code)
+    ok, _, out = run_isolated(code)
     return out.strip() or "(无输出)"
 
 

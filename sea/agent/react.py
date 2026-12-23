@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any, Dict, List, Optional, Tuple
 from ..model.base import GenerationConfig, extract_json
 from ..types import EventType, MemoryLayer, Trajectory, new_id
-from ..util import safe_exec, safe_exec_failed, truncate
+from ..util import truncate
 from . import prompts
 from .tools import bind_memory, get_workspace_root, run_tool, tools_prompt
 
@@ -268,21 +268,22 @@ class ReActAgent:
 
     @staticmethod
     def _infer_skill_args(skill, task):
-        ns, out = safe_exec(skill.code)
-        if safe_exec_failed(ns, out):
-            return None
-        run = ns.get("run")
-        if not callable(run):
-            return None
+        # Read run()'s signature from the AST; never execute skill code
+        # in this process just to inspect it.
+        import ast as _ast
         try:
-            params = inspect.signature(run).parameters
-        except (TypeError, ValueError):
+            tree = _ast.parse(skill.code)
+        except SyntaxError:
             return None
-        required = [n for n, p in params.items()
-                    if p.default is inspect.Parameter.empty
-                    and p.kind in (inspect.Parameter.POSITIONAL_ONLY,
-                                   inspect.Parameter.POSITIONAL_OR_KEYWORD,
-                                   inspect.Parameter.KEYWORD_ONLY)]
+        run = next((n for n in tree.body
+                    if isinstance(n, (_ast.FunctionDef, _ast.AsyncFunctionDef))
+                    and n.name == "run"), None)
+        if run is None or isinstance(run, _ast.AsyncFunctionDef):
+            return None
+        args = run.args
+        positional = [a.arg for a in args.posonlyargs + args.args]
+        required = positional[:len(positional) - len(args.defaults)]
+        required += [a.arg for a, d in zip(args.kwonlyargs, args.kw_defaults) if d is None]
         numbers = _extract_numbers(task)
         kwargs = {}
         for i, pname in enumerate(required):

@@ -3,7 +3,7 @@ from __future__ import annotations
 import math, os, re, sys
 from typing import Dict, List, Optional, Tuple, Union
 from ..types import Skill
-from ..util import read_json, safe_exec, safe_exec_failed, write_json
+from ..util import read_json, run_isolated, write_json
 from .embedder import Embedder
 
 _CJK_RUN = re.compile(r"[一-鿿㐀-䶿぀-ヿ가-힣]+")
@@ -130,7 +130,7 @@ class SkillLibrary:
 
     # -- 验证 / 执行 --------------------------------------------------------
     def validate(self, skill: Skill, timeout: float = 5.0) -> Tuple[bool, str]:
-        """真判失败：技能代码或测试代码任一执行出错/超时/断言失败都返回 False。
+        """真判失败：技能/测试代码在隔离子进程执行，出错/超时/断言失败返回 False。
 
         测试与技能代码在同一命名空间执行，tests 里可直接调用 run()；
         tests 定义了 test() 则调用它，只有顶层 assert 也算数。
@@ -139,52 +139,40 @@ class SkillLibrary:
             return False, "无测试"
         if not getattr(skill, "code", ""):
             return False, "无技能代码"
-        ns, out = safe_exec(f"{skill.code}\n{skill.tests}", timeout=timeout)
-        err = safe_exec_failed(ns, out)
-        if err:
-            return False, err
-        if not callable(ns.get("run")):
+        import ast as _ast
+        try:
+            code_tree = _ast.parse(skill.code)
+            test_tree = _ast.parse(skill.tests)
+        except SyntaxError as e:
+            return False, f"SyntaxError: {e}"
+        if not any(isinstance(n, _ast.FunctionDef) and n.name == "run"
+                   for n in code_tree.body):
             return False, "技能代码未定义可调用的 run()"
-        test_fn = ns.get("test")
-        if test_fn is not None:
-            if not callable(test_fn):
-                return False, "tests 中的 test 不是可调用对象"
-            ns2, out2 = safe_exec("test()", timeout=timeout, extra_globals=dict(ns))
-            err2 = safe_exec_failed(ns2, out2)
-            if err2:
-                return False, err2
-        return True, "通过"
+        has_test = any(isinstance(n, _ast.FunctionDef) and n.name == "test"
+                       for n in test_tree.body)
+        ok, _, out = run_isolated(f"{skill.code}\n{skill.tests}",
+                                  entry="test" if has_test else None,
+                                  timeout=timeout)
+        return (True, "通过") if ok else (False, out)
 
     def execute(self, name: str, _timeout: float = 5.0, **kwargs):
-        """执行技能 run(**kwargs)，返回 (结果, 信息)；真失败时结果为 None。
+        """在隔离子进程执行技能 run(**kwargs)，返回 (结果, 信息)。
 
-        代码出错/无 run/run 抛错/超时都记 failure 并返回 (None, 错误描述)，
-        不再把「没跑起来」记成成功。
+        代码出错/无 run/run 抛错/超时都记 failure 并返回 (None, 错误描述)；
+        结果须 JSON 可序列化（跨进程回传）。
         """
         s = self.skills.get(name)
         if s is None:
             return None, f"未找到技能: {name}"
-        try:
-            ns, out = safe_exec(s.code, timeout=_timeout)
-            err = safe_exec_failed(ns, out)
-            if err:
-                raise RuntimeError(err)
-            if not callable(ns.get("run")):
-                raise RuntimeError("技能代码未定义可调用的 run()")
-            call_ns, call_out = safe_exec(
-                "__result__ = run(**__kwargs__)", timeout=_timeout,
-                extra_globals={**ns, "__kwargs__": kwargs})
-            err = safe_exec_failed(call_ns, call_out)
-            if err:
-                raise RuntimeError(err)
-            result = call_ns.get("__result__")
-        except Exception as e:
-            s.failure = max(0, s.failure or 0) + 1
+        ok, result, out = run_isolated(s.code, entry="run", kwargs=kwargs,
+                                       timeout=_timeout)
+        if ok:
+            s.success = max(0, s.success or 0) + 1
             self._save_quietly()
-            return None, f"{type(e).__name__}: {e}" if not isinstance(e, RuntimeError) else str(e)
-        s.success = max(0, s.success or 0) + 1
+            return result, "成功"
+        s.failure = max(0, s.failure or 0) + 1
         self._save_quietly()
-        return result, "成功"
+        return None, out
 
     def _save_quietly(self) -> None:
         try:
