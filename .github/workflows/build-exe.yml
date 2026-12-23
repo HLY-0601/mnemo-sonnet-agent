@@ -15,7 +15,19 @@ jobs:
         with:
           python-version: '3.12'
       - run: pip install numpy pyinstaller
+      - name: train protocol weights (evo1)
+        run: python scripts/train_numpy_model.py --steps 900 --out models/mnemo_sonnet_evo1.npz
       - run: pyinstaller mnemo.spec
+      - name: smoke test the built binary
+        shell: python
+        run: |
+          import glob, subprocess, sys
+          exe = glob.glob('dist/mnemo-sonnet*')[0]
+          out = subprocess.run([exe], capture_output=True, text=True, timeout=120)
+          print(out.stdout)
+          assert out.returncode == 0, out.stderr
+          assert 'mnemo_sonnet_evo1' in out.stdout, 'weights not loaded (degraded to rule-only)'
+          assert '4/4' in out.stdout, 'cascade demo cases failed'
       - uses: actions/upload-artifact@v4
         with:
           name: mnemo-sonnet-${{ matrix.os }}
